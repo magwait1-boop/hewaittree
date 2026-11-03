@@ -20,13 +20,15 @@ interface Props {
   onExportJSON: () => void;
   onOpenSettings: () => void;
   onPrint?: () => void;
+  cardsFrozen: boolean;
+  onToggleCardsFrozen: () => void;
 }
 
 export default function TreeToolbar({
   persons, currentUser, pendingCount,
   searchQuery, searchMatches, searchIndex, onSearch, onNavigateSearch,
   onAddPerson, onOpenAdmin,
-  onOpenSettings, onPrint,
+  onOpenSettings, onPrint, cardsFrozen, onToggleCardsFrozen,
 }: Props) {
   const inputRef = useRef<HTMLInputElement>(null);
   const permissions = getPermissions(currentUser);
@@ -106,6 +108,19 @@ export default function TreeToolbar({
         </div>
 
         <div className="flex min-w-0 items-center gap-1 sm:gap-2">
+          {currentUser?.role === 'admin' && (
+            <button
+              type="button"
+              onClick={onToggleCardsFrozen}
+              className={`btn-base tree-toolbar-action ${cardsFrozen ? 'btn-primary' : ''}`}
+              aria-label="تجميد البطاقات"
+              aria-pressed={cardsFrozen}
+              title={cardsFrozen ? 'البطاقات مجمدة — اضغط لإلغاء التجميد' : 'تجميد البطاقات لمنع تحريكها'}
+            >
+              <span aria-hidden="true">❄️</span>
+              <span className="hidden lg:inline">{cardsFrozen ? 'إلغاء التجميد' : 'تجميد البطاقات'}</span>
+            </button>
+          )}
           {permissions.can_style && (
             <button onClick={onOpenSettings} className="btn-base tree-toolbar-action" aria-label="الضبط">
               ⚙️ <span className="hidden lg:inline">الضبط</span>

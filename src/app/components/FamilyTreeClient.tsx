@@ -98,6 +98,7 @@ export default function FamilyTreeClient() {
   const [searchMatches, setSearchMatches] = useState<string[]>([]);
   const [searchIndex, setSearchIndex] = useState(0);
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
+  const [cardsFrozen, setCardsFrozen] = useState(false);
   const selectedIdsRef = useRef<Set<string>>(new Set());
   useEffect(() => {
     selectedIdsRef.current = selectedIds;
@@ -621,7 +622,7 @@ export default function FamilyTreeClient() {
   }, [permissions.can_moderate]);
 
   const handleNodeDrag = useCallback((id: string, dx: number, dy: number) => {
-    if (!permissions.can_style) return;
+    if (!permissions.can_style || cardsFrozen) return;
 
     // 1. تشغيل حماية السحب (عشان السيرفر ما يتدخلش ويرجع الكارت مكانه)
     isDraggingActiveRef.current = true;
@@ -667,7 +668,7 @@ export default function FamilyTreeClient() {
 
       return updated;
     });
-  }, [permissions.can_style, selectedIds]);
+  }, [permissions.can_style, cardsFrozen, selectedIds]);
 
   const handleImport = useCallback(async (data: Person[], merge: boolean) => {
     if (currentUser?.role !== 'admin') return;
@@ -873,6 +874,8 @@ export default function FamilyTreeClient() {
         onExportJSON={handleExportJSON}
         onOpenSettings={() => window.location.href = '/settings-screen'}
         onPrint={handlePrint}
+        cardsFrozen={cardsFrozen}
+        onToggleCardsFrozen={() => setCardsFrozen(frozen => !frozen)}
       />
 
       {/* Tree Canvas */}
@@ -896,7 +899,7 @@ export default function FamilyTreeClient() {
             onNodeDrag={handleNodeDrag}
             onEdgeClick={setEdgeStylePersonId}
             canEditEdges={permissions.can_style}
-            canDrag={permissions.can_style}
+            canDrag={permissions.can_style && !cardsFrozen}
             personMap={personMap}
             childrenMap={childrenMap}
             onBgClick={() => {

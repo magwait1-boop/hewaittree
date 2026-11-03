@@ -307,7 +307,7 @@ export default function TreeCanvas({
 
     lastPinchDist.current = null;
     lastPinchMid.current = null;
-    if (isDraggingNode.current && dragNodeId.current) {
+    if (canDrag && isDraggingNode.current && dragNodeId.current) {
       const safeScale = Number.isFinite(view.scale) && view.scale > 0 ? view.scale : 1;
       const dx = (e.clientX - dragStart.current.clientX) / safeScale;
       const dy = (e.clientY - dragStart.current.clientY) / safeScale;
@@ -321,7 +321,7 @@ export default function TreeCanvas({
       const y = panStart.current.vy + (e.clientY - panStart.current.y);
       if (Number.isFinite(x) && Number.isFinite(y)) setView(v => ({ ...v, x, y }));
     }
-  }, [view.scale, onNodeDrag, setView, minZoom]);
+  }, [view.scale, onNodeDrag, setView, minZoom, canDrag]);
 
   const handlePointerUp = useCallback((e: React.PointerEvent<SVGSVGElement>) => {
     if (!activePointers.current.has(e.pointerId)) return;
