@@ -20,7 +20,7 @@ export const viewport: Viewport = {
 
 export const metadata: Metadata = {
   title: 'شجرة حويت — نسب عائلة ال حويت بكفر هلال',
-  description: 'تطبيق تفاعلي لعرض وإدارة شجرة نسب عائلة ال حويت بكفر هلال — 2,214 شخصاً عبر 15 فرعاً عائلياً.',
+  description: 'تطبيق تفاعلي لعرض وإدارة شجرة نسب عائلة ال حويت بكفر هلال.',
   icons: {
     icon: [{ url: '/favicon.ico', type: 'image/x-icon' }],
   },

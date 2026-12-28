@@ -2,20 +2,16 @@
 import React, { Component, type ErrorInfo, type ReactNode, useState, useEffect, useCallback, useRef, useMemo } from 'react';
 import dynamic from 'next/dynamic';
 import { flushSync } from 'react-dom';
-import { MOCK_PERSONS, DEFAULT_SETTINGS, LOCAL_SETTINGS_PENDING_KEY, buildChildrenMap, buildPersonMap, buildNameIndex, searchPersons, normalizeSettings, type Person, type PendingRequest, type AppSettings,  } from '@/lib/familyData';
+import { DEFAULT_SETTINGS, LOCAL_SETTINGS_PENDING_KEY, buildChildrenMap, buildPersonMap, buildNameIndex, searchPersons, normalizeSettings, type Person, type PendingRequest, type AppSettings,  } from '@/lib/familyData';
 import type { NameSearchIndex } from '@/lib/arabicSearch';
 import { useFamilySession } from '@/contexts/FamilySessionContext';
 import { clampTreeZoom, getTreeBounds, getFitView, getMinimumZoom, zoomAtPoint } from '@/lib/treeViewport';
 export type { CurrentUser } from '@/lib/familyPermissions';
 import {
   fetchAllPersons,
-  upsertPerson,
-  deletePerson as deletePersonFromDB,
-  mergePersons,
-  replaceAllPersons,
-  updatePersonPosition,
+  writePerson, updateStyle,
   fetchSettings,
-  fromRowPublic,
+
 } from '@/lib/famNodeService';
 import {
   fetchPendingRequests,
@@ -199,40 +195,17 @@ export default function FamilyTreeClient() {
   useEffect(() => {
     const supabase = createClient();
 
-    // Subscribe to fam_nodes changes
-    const nodesChannel = supabase
-      .channel('realtime:fam_nodes')
-      .on(
-        'postgres_changes',
-        { event: '*', schema: 'public', table: 'fam_nodes' },
-        (payload: { eventType: string; new: Record<string, unknown>; old: Record<string, unknown> }) => {
-          // منع السيرفر من التدخل وإعادة رسم البطاقة أثناء قيامك بسحبها يدوياً
-          if (isDraggingActiveRef.current) return;
-
-          if (payload.eventType === 'INSERT' || payload.eventType === 'UPDATE') {
-            const updated = fromRowPublic(payload.new);
-            setPersons(prev => {
-              const idx = prev.findIndex(p => p.id === updated.id);
-              if (idx >= 0) {
-                const next = [...prev];
-                next[idx] = updated;
-                return next;
-              }
-              return [...prev, updated];
-            });
-          } else if (payload.eventType === 'DELETE') {
-            const deletedId = (payload.old as { id?: string }).id;
-            if (deletedId) {
-              setPersons(prev =>
-                prev
-                  .filter(p => p.id !== deletedId)
-                  .map(p => p.fatherId === deletedId ? { ...p, fatherId: '' } : p)
-              );
-            }
-          }
-        }
-      )
-      .subscribe();
+    // Never put private person fields in the public realtime payload.
+    let timer: ReturnType<typeof setTimeout>;
+    let active = true;
+    const nodesChannel = supabase.channel('tree-revision').on('postgres_changes',
+      {event:'UPDATE',schema:'public',table:'tree_revision'},()=>{
+        clearTimeout(timer);
+        timer=setTimeout(async()=>{
+          const rows=await fetchAllPersons();
+          if (active && rows && !isDraggingActiveRef.current) setPersons(rows);
+        },500);
+      }).subscribe();
 
     // Subscribe to app_settings changes
     const settingsChannel = supabase
@@ -257,7 +230,7 @@ export default function FamilyTreeClient() {
       .subscribe();
 
     // Subscribe to fam_requests changes (real-time for admin)
-    const requestsChannel = supabase
+    const requestsChannel = permissions.can_moderate ? supabase
       .channel('realtime:fam_requests')
       .on(
         'postgres_changes',
@@ -267,12 +240,13 @@ export default function FamilyTreeClient() {
           setPendingRequests(requests);
         }
       )
-      .subscribe();
+      .subscribe() : null;
 
     return () => {
+      active=false; clearTimeout(timer);
       supabase.removeChannel(nodesChannel);
       supabase.removeChannel(settingsChannel);
-      supabase.removeChannel(requestsChannel);
+      if(requestsChannel) supabase.removeChannel(requestsChannel);
     };
   }, []);
 
@@ -284,24 +258,11 @@ export default function FamilyTreeClient() {
         const [remotePersons, remoteSettings, remoteRequests] = await Promise.all([
           fetchAllPersons(),
           fetchSettings(),
-          fetchPendingRequests(),
+          permissions.can_moderate ? fetchPendingRequests() : Promise.resolve([]),
         ]);
 
-        // ── Persons ──
-        if (remotePersons && remotePersons.length > 0) {
-          setPersons(remotePersons);
-          localStorage.setItem('fam_nodes_backup', JSON.stringify(remotePersons));
-        } else if (remotePersons && remotePersons.length === 0) {
-          const backup = localStorage.getItem('fam_nodes_backup');
-          const loaded: Person[] = backup ? JSON.parse(backup) : MOCK_PERSONS;
-          setPersons(loaded);
-        } else {
-          const backup = localStorage.getItem('fam_nodes_backup');
-          const loaded: Person[] = backup ? JSON.parse(backup) : MOCK_PERSONS;
-          setPersons(loaded);
-          toast.error('تعذّر الاتصال بقاعدة البيانات — يُعرض آخر نسخة محلية');
-        }
-
+        if (!remotePersons) throw new Error('load');
+        setPersons(remotePersons);
         // ── Settings ──
         const pendingSettings = getPendingLocalSettings();
         if (pendingSettings) {
@@ -321,14 +282,7 @@ export default function FamilyTreeClient() {
         setPendingRequests(remoteRequests);
 
       } catch {
-        const backup = localStorage.getItem('fam_nodes_backup');
-        const loaded: Person[] = backup ? JSON.parse(backup) : MOCK_PERSONS;
-        setPersons(loaded);
-        const savedSettings = localStorage.getItem('fam_settings');
-        if (savedSettings) {
-          try { setSettings(normalizeSettings(JSON.parse(savedSettings))); } catch { /* Ignore malformed cached settings. */ }
-        }
-        toast.error('خطأ في تحميل البيانات — يُعرض آخر نسخة محلية');
+        toast.error('تعذّر تحميل بيانات الشجرة. أعد المحاولة بتحديث الصفحة.');
       } finally {
         setIsLoadingData(false);
       }
@@ -360,9 +314,8 @@ export default function FamilyTreeClient() {
 
     const reloadPersonsFromDB = async () => {
       const remotePersons = await fetchAllPersons();
-      if (remotePersons && remotePersons.length > 0) {
+      if (remotePersons) {
         setPersons(remotePersons);
-        localStorage.setItem('fam_nodes_backup', JSON.stringify(remotePersons));
       }
     };
 
@@ -489,32 +442,15 @@ export default function FamilyTreeClient() {
   const handleSavePerson = useCallback(async (data: Person) => {
     if (!permissions.can_edit) return;
     if (currentUser?.role === 'admin') {
-      // Optimistic UI update immediately
-      setPersons(prev => {
-        const idx = prev.findIndex(p => p.id === data.id);
-        let updated: Person[];
-        if (idx >= 0) {
-          updated = [...prev];
-          updated[idx] = data;
-        } else {
-          updated = [...prev, data];
-        }
-        localStorage.setItem('fam_nodes_backup', JSON.stringify(updated));
-        window.dispatchEvent(new Event('fam_nodes_changed'));
-        return updated;
-      });
-
-      // Persist to Supabase directly
-      const ok = await upsertPerson(data);
-      if (!ok) {
-        toast.error('تحذير: تم الحفظ محلياً فقط — تعذّر الحفظ في قاعدة البيانات');
-      } else {
-        toast.success(data.id ? 'تم حفظ البيانات بنجاح ✓' : 'تمت إضافة الشخص بنجاح ✓');
+      if (!await writePerson(editingPerson ? 'edit':'add',data.id,data)) {
+        toast.error('تعذر الحفظ، راجع البيانات والصلاحية'); return;
       }
+      setPersons(prev=>prev.some(p=>p.id===data.id)?prev.map(p=>p.id===data.id?data:p):[...prev,data]);
+      toast.success('تم الحفظ');
     } else if (currentUser?.role === 'supervisor') {
       const req: PendingRequest = {
         reqId: `req_${Date.now()}`,
-        type: data.id ? 'edit' : 'add',
+        type: editingPerson ? 'edit' : 'add',
         data,
         by: currentUser.username,
         createdAt: new Date().toLocaleDateString('ar-EG'),
@@ -524,35 +460,23 @@ export default function FamilyTreeClient() {
       if (ok) {
         toast.success('تم إرسال الطلب للمسؤول للمراجعة');
       } else {
-        // Fallback to local state if Supabase fails
-        setPendingRequests(prev => [...prev, req]);
-        toast.warning('تم حفظ الطلب محلياً — تعذّر الإرسال للمسؤول');
+        toast.error('لم يتم إرسال الطلب'); return;
       }
     }
     setShowNodeModal(false);
     setEditingPerson(null);
-  }, [currentUser, permissions.can_edit]);
+  }, [currentUser, permissions.can_edit, editingPerson]);
 
   const handleDeletePerson = useCallback(async (id: string) => {
     if (!permissions.can_delete) return;
     if (currentUser?.role === 'admin') {
-      setPersons(prev => {
-        const updated = prev
-          .filter(p => p.id !== id)
-          .map(p => p.fatherId === id ? { ...p, fatherId: '' } : p);
-        localStorage.setItem('fam_nodes_backup', JSON.stringify(updated));
-        window.dispatchEvent(new Event('fam_nodes_changed'));
-        return updated;
-      });
+      if (!await writePerson('delete',id,null)) {
+        toast.error('تعذّر الحذف. تحقق من الصلاحية ووجود أبناء مرتبطين'); return;
+      }
+      setPersons(prev=>prev.filter(p=>p.id!==id));
       setSidebarNodeId(null);
       setIsSidebarOpen(false);
-
-      const ok = await deletePersonFromDB(id);
-      if (!ok) {
-        toast.error('تحذير: تم الحذف محلياً فقط — تعذّر الحذف من قاعدة البيانات');
-      } else {
-        toast.success('تم حذف الشخص');
-      }
+      toast.success('تم حذف الشخص');
     } else if (currentUser?.role === 'supervisor') {
       const req: PendingRequest = {
         reqId: `req_${Date.now()}`,
@@ -565,8 +489,7 @@ export default function FamilyTreeClient() {
       if (ok) {
         toast.success('تم إرسال طلب الحذف للمسؤول');
       } else {
-        setPendingRequests(prev => [...prev, req]);
-        toast.warning('تم حفظ طلب الحذف محلياً — تعذّر الإرسال للمسؤول');
+        toast.error('لم يتم إرسال طلب الحذف');
       }
     }
   }, [currentUser, permissions.can_delete]);
@@ -575,38 +498,11 @@ export default function FamilyTreeClient() {
     if (!permissions.can_moderate) return;
     const req = pendingRequests.find(r => r.reqId === reqId);
     if (!req) return;
-    const applied = req.type === 'delete'
-      ? !!req.targetId && await deletePersonFromDB(req.targetId)
-      : !!req.data && await upsertPerson(req.data);
-    if (!applied || !await updateRequestStatus(reqId, 'approved')) {
-      toast.error('تعذر اعتماد الطلب، حاول مرة أخرى');
-      return;
+    if (!await updateRequestStatus(reqId,'approved')) {
+      toast.error('تعذر اعتماد الطلب. تحقق من صلاحية المراجع وحداثة الطلب'); return;
     }
-    if (req.type === 'add' || req.type === 'edit') {
-      if (req.data) {
-        setPersons(prev => {
-          const idx = prev.findIndex(p => p.id === req.data!.id);
-          let updated: Person[];
-          if (idx >= 0) {
-            updated = [...prev]; updated[idx] = req.data!;
-          } else {
-            updated = [...prev, req.data!];
-          }
-          localStorage.setItem('fam_nodes_backup', JSON.stringify(updated));
-          window.dispatchEvent(new Event('fam_nodes_changed'));
-          return updated;
-        });
-      }
-    } else if (req.type === 'delete' && req.targetId) {
-      setPersons(prev => {
-        const updated = prev
-          .filter(p => p.id !== req.targetId)
-          .map(p => p.fatherId === req.targetId ? { ...p, fatherId: '' } : p);
-        localStorage.setItem('fam_nodes_backup', JSON.stringify(updated));
-        window.dispatchEvent(new Event('fam_nodes_changed'));
-        return updated;
-      });
-    }
+    const fresh=await fetchAllPersons();
+    if (fresh) setPersons(fresh);
     setPendingRequests(prev => prev.filter(r => r.reqId !== reqId));
     toast.success('تم اعتماد الطلب');
   }, [pendingRequests, permissions.can_moderate]);
@@ -646,8 +542,7 @@ export default function FamilyTreeClient() {
         return p;
       });
 
-      // حفظ نسخة احتياطية محلية
-      localStorage.setItem('fam_nodes_backup', JSON.stringify(updated));
+
 
       // 3. تأخير الحفظ في الداتا بيز لحد ما ترفع إيدك من على الماوس
       if (dragSaveTimer.current) clearTimeout(dragSaveTimer.current);
@@ -658,7 +553,7 @@ export default function FamilyTreeClient() {
           const p = updatedMap.get(pid);
           if (p) {
             // حفظ الرقم كقيمة صحيحة (بدون كسور) في قاعدة البيانات
-            await updatePersonPosition(p.id, Math.round(Number(p.manualX) || 0), Math.round(Number(p.manualY) || 0));
+            if(!await updateStyle(p.id,{manualX:Math.round(p.manualX),manualY:Math.round(p.manualY)})) toast.error('تعذر حفظ الموضع');
           }
         }
         
@@ -669,89 +564,6 @@ export default function FamilyTreeClient() {
       return updated;
     });
   }, [permissions.can_style, cardsFrozen, selectedIds]);
-
-  const handleImport = useCallback(async (data: Person[], merge: boolean) => {
-    if (currentUser?.role !== 'admin') return;
-    const total = data.length;
-    const toastId = toast.loading(`جارٍ استيراد ${total.toLocaleString('ar-EG')} شخص — الدُفعة 1...`);
-
-    const totalBatches = Math.ceil(total / 200);
-    let ok: boolean;
-
-    const onProgress = (done: number, _total: number) => {
-      const batchNum = Math.ceil(done / 200);
-      toast.loading(
-        `جارٍ الاستيراد — الدُفعة ${batchNum}/${totalBatches} (${done.toLocaleString('ar-EG')} / ${_total.toLocaleString('ar-EG')})...`,
-        { id: toastId }
-      );
-    };
-
-    if (merge) {
-      ok = await mergePersons(data, onProgress);
-    } else {
-      ok = await replaceAllPersons(data, onProgress);
-    }
-
-    toast.dismiss(toastId);
-
-    if (ok) {
-      toast.loading('جارٍ التحقق من البيانات المستوردة...', { id: 'import-verify' });
-      const freshPersons = await fetchAllPersons();
-      toast.dismiss('import-verify');
-      if (freshPersons && freshPersons.length > 0) {
-        setPersons(freshPersons);
-        localStorage.setItem('fam_nodes_backup', JSON.stringify(freshPersons));
-        toast.success(`✅ تم استيراد وتحقق ${freshPersons.length.toLocaleString('ar-EG')} شخص — مزامنة مع جميع الأجهزة`);
-      } else {
-        if (merge) {
-          setPersons(prev => {
-            const updated = [...prev, ...data];
-            localStorage.setItem('fam_nodes_backup', JSON.stringify(updated));
-            return updated;
-          });
-        } else {
-          setPersons(data);
-          localStorage.setItem('fam_nodes_backup', JSON.stringify(data));
-        }
-        toast.success(`✅ تم استيراد ${total.toLocaleString('ar-EG')} شخص وحفظهم في قاعدة البيانات`);
-      }
-    } else {
-      if (merge) {
-        setPersons(prev => {
-          const updated = [...prev, ...data];
-          localStorage.setItem('fam_nodes_backup', JSON.stringify(updated));
-          return updated;
-        });
-      } else {
-        setPersons(data);
-        localStorage.setItem('fam_nodes_backup', JSON.stringify(data));
-      }
-      toast.error(`تم الاستيراد محلياً (${total.toLocaleString('ar-EG')} شخص) — تعذّر الحفظ في قاعدة البيانات`);
-    }
-  }, [currentUser]);
-
-  const handleExportCSV = useCallback(() => {
-    const headers = 'id,name,gender,fatherId,branch,birthDate,deathDate,notes,leafColor,nodeScale,manualX,manualY';
-    const rows = persons.map(p =>
-      [p.id, p.name, p.gender, p.fatherId, p.branch, p.birthDate || '', p.deathDate || '',
-       p.notes || '', p.leafColor || '', p.nodeScale || 1, p.manualX, p.manualY].join(',')
-    );
-    const csv = '\uFEFF' + headers + '\n' + rows.join('\n');
-    const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a'); a.href = url; a.download = 'family_tree.csv'; a.click();
-    URL.revokeObjectURL(url);
-    toast.success('تم تصدير CSV');
-  }, [persons]);
-
-  const handleExportJSON = useCallback(() => {
-    const json = JSON.stringify(persons, null, 2);
-    const blob = new Blob([json], { type: 'application/json' });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a'); a.href = url; a.download = 'family_tree.json'; a.click();
-    URL.revokeObjectURL(url);
-    toast.success('تم تصدير JSON');
-  }, [persons]);
 
   const handlePrint = useCallback(() => {
     if (isPrinting) return;
@@ -817,14 +629,17 @@ export default function FamilyTreeClient() {
       ? { ...person, edgeColor: color, edgeWidth: width }
       : person);
     setPersons(updated);
-    localStorage.setItem('fam_nodes_backup', JSON.stringify(updated));
     window.dispatchEvent(new Event('fam_nodes_changed'));
     setEdgeStylePersonId(null);
 
     const affectedPersons = updated.filter(person => affectedIds.has(person.id));
-    const results = await Promise.all(affectedPersons.map(upsertPerson));
+    const results = await Promise.all(affectedPersons.map(p=>updateStyle(p.id,{edgeColor:p.edgeColor,edgeWidth:p.edgeWidth})));
     if (results.every(Boolean)) toast.success('تم حفظ تنسيق خطوط الاتصال بنجاح');
-    else toast.error('تم تطبيق التنسيق محلياً، وتعذّر حفظ بعض التعديلات في قاعدة البيانات');
+    else {
+      const fresh = await fetchAllPersons();
+      setPersons(fresh ?? persons);
+      toast.error('تعذّر حفظ بعض التعديلات في قاعدة البيانات');
+    }
   }, [permissions.can_style, persons]);
 
   return (
@@ -850,7 +665,8 @@ export default function FamilyTreeClient() {
       {/* Top Header */}
       <TreeHeader
         currentUser={currentUser}
-        totalPersons={persons.length}
+        totalPersons={isLoadingData || !persons.length ? undefined : persons.length}
+
         onLoginClick={() => setShowAuthModal(true)}
         onLogout={handleLogout}
         onPrint={handlePrint}
@@ -869,9 +685,6 @@ export default function FamilyTreeClient() {
         onNavigateSearch={navigateSearch}
         onAddPerson={() => openAddPerson()}
         onOpenAdmin={() => setShowAdminModal(true)}
-        onImport={handleImport}
-        onExportCSV={handleExportCSV}
-        onExportJSON={handleExportJSON}
         onOpenSettings={() => window.location.href = '/settings-screen'}
         onPrint={handlePrint}
         cardsFrozen={cardsFrozen}

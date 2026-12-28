@@ -98,7 +98,6 @@ export { fromRow as fromRowPublic };
 // ── API ───────────────────────────────────────────────────────────────────────
 
 const PAGE_SIZE = 1000; // Supabase/PostgREST default max per request
-const UPSERT_BATCH = 200; // Safe batch size for upsert/insert payloads
 
 // ── Settings Service ──────────────────────────────────────────────────────────
 
@@ -166,7 +165,7 @@ export async function fetchAllPersons(): Promise<Person[] | null> {
     while (true) {
       const end = start + PAGE_SIZE - 1;
       const { data, error } = await supabase
-        .from('fam_nodes')
+        .from('tree_directory')
         .select('*')
         .order('manual_y', { ascending: true })
         // Cards in the same generation often share Y coordinates. A unique
@@ -197,149 +196,32 @@ export async function fetchAllPersons(): Promise<Person[] | null> {
   }
 }
 
-/** Upsert a single person (insert or update by id). */
-export async function upsertPerson(person: Person): Promise<boolean> {
-  const supabase = createClient();
-  try {
-    const { error } = await supabase
-      .from('fam_nodes')
-      .upsert(toRow(person), { onConflict: 'id' });
+export async function writePerson(
+  kind: 'add' | 'edit' | 'delete',
+  target: string,
+  person: Person | null
+) {
+  const { error } = await createClient().rpc('tree_write', { kind, target, person });
+  return !error;
+}
 
-    if (error) {
-      console.error('[famNodeService] upsertPerson error:', error.message);
-      return false;
-    }
-    return true;
-  } catch (err: unknown) {
-    console.error('[famNodeService] upsertPerson exception:', err);
-    return false;
+export async function importPersons(persons: Person[], fullSnapshot = true) {
+  try {
+    const { data, error } = await createClient().rpc('tree_import', {
+      payload: persons.map(toRow),
+      full_snapshot: fullSnapshot,
+    });
+    if (error || !data) return { outcome: 'unconfirmed', inserted: 0 };
+    return data as { outcome: string; inserted: number };
+  } catch {
+    return { outcome: 'unconfirmed', inserted: 0 };
   }
 }
 
-/** Delete a person by id. */
-export async function deletePerson(id: string): Promise<boolean> {
-  const supabase = createClient();
-  try {
-    const { error } = await supabase
-      .from('fam_nodes')
-      .delete()
-      .eq('id', id);
-
-    if (error) {
-      console.error('[famNodeService] deletePerson error:', error.message);
-      return false;
-    }
-    return true;
-  } catch (err: unknown) {
-    console.error('[famNodeService] deletePerson exception:', err);
-    return false;
-  }
-}
-
-/**
- * Replace ALL persons in the database (used after CSV import).
- * Deletes all existing rows, then inserts in batches of UPSERT_BATCH.
- * Calls onProgress(inserted, total) after each batch.
- */
-export async function replaceAllPersons(
-  persons: Person[],
-  onProgress?: (inserted: number, total: number) => void
-): Promise<boolean> {
-  const supabase = createClient();
-  try {
-    // Delete all existing rows first
-    const { error: delError } = await supabase
-      .from('fam_nodes')
-      .delete()
-      .neq('id', '__never_matches__');
-
-    if (delError) {
-      console.error('[famNodeService] replaceAllPersons delete error:', delError.message);
-      return false;
-    }
-
-    if (persons.length === 0) return true;
-
-    // Insert in batches to avoid payload timeouts
-    const total = persons.length;
-    let inserted = 0;
-    const totalBatches = Math.ceil(total / UPSERT_BATCH);
-
-    for (let i = 0; i < total; i += UPSERT_BATCH) {
-      const batch = persons.slice(i, i + UPSERT_BATCH).map(toRow);
-      const batchNum = Math.floor(i / UPSERT_BATCH) + 1;
-      console.log(`[famNodeService] replaceAllPersons: inserting batch ${batchNum}/${totalBatches} (rows ${i + 1}–${Math.min(i + UPSERT_BATCH, total)})`);
-
-      const { error: insError } = await supabase
-        .from('fam_nodes')
-        .insert(batch);
-
-      if (insError) {
-        console.error('[famNodeService] replaceAllPersons insert error:', insError.message);
-        return false;
-      }
-
-      inserted += batch.length;
-      onProgress?.(inserted, total);
-    }
-
-    console.log(`[famNodeService] replaceAllPersons: completed — ${inserted} rows inserted`);
-    return true;
-  } catch (err: unknown) {
-    console.error('[famNodeService] replaceAllPersons exception:', err);
-    return false;
-  }
-}
-
-/**
- * Merge persons into the database (upsert all) in batches of UPSERT_BATCH.
- * Calls onProgress(upserted, total) after each batch.
- */
-export async function mergePersons(
-  persons: Person[],
-  onProgress?: (upserted: number, total: number) => void
-): Promise<boolean> {
-  const supabase = createClient();
-  try {
-    const total = persons.length;
-    let upserted = 0;
-    const totalBatches = Math.ceil(total / UPSERT_BATCH);
-
-    for (let i = 0; i < total; i += UPSERT_BATCH) {
-      const batch = persons.slice(i, i + UPSERT_BATCH).map(toRow);
-      const batchNum = Math.floor(i / UPSERT_BATCH) + 1;
-      console.log(`[famNodeService] mergePersons: upserting batch ${batchNum}/${totalBatches} (rows ${i + 1}–${Math.min(i + UPSERT_BATCH, total)})`);
-
-      const { error } = await supabase
-        .from('fam_nodes')
-        .upsert(batch, { onConflict: 'id' });
-
-      if (error) {
-        console.error('[famNodeService] mergePersons error:', error.message);
-        return false;
-      }
-
-      upserted += batch.length;
-      onProgress?.(upserted, total);
-    }
-
-    console.log(`[famNodeService] mergePersons: completed — ${upserted} rows upserted`);
-    return true;
-  } catch (err: unknown) {
-    console.error('[famNodeService] mergePersons exception:', err);
-    return false;
-  }
-}
-
-/** Update only the position (manualX, manualY) of a person. */
-export async function updatePersonPosition(id: string, manualX: number, manualY: number): Promise<void> {
-  const supabase = createClient();
-  try {
-    await supabase
-      .from('fam_nodes')
-      .update({ manual_x: manualX, manual_y: manualY, updated_at: new Date().toISOString() })
-      .eq('id', id);
-  } catch (err: unknown) {
-    console.error('[famNodeService] updatePersonPosition exception:', err);
-  }
+export async function updateStyle(
+  target: string,
+  style: Pick<Partial<Person>, 'manualX' | 'manualY' | 'edgeColor' | 'edgeWidth'>
+) {
+  const { error } = await createClient().rpc('tree_style', { target, style });
+  return !error;
 }

@@ -275,3 +275,10 @@ test('compound spelling differences stay distinct in every spacing direction', (
 test('substring results beginning at a word boundary precede inner-word matches', () => {
   assert.deepEqual(search(['حسن عليان', 'حسن معلي', 'حسن علي'], 'علي'), ['0', '2', '1']);
 });
+
+test('lineage and descendant navigation terminate without double-counting in a cycle', () => {
+  const api = loadTs(path.join(__dirname, '../src/lib/familyData.ts'));
+  const nodes = [{ id: 'a', fatherId: 'b', name: 'A' }, { id: 'b', fatherId: 'a', name: 'B' }];
+  assert.equal(api.getTotalDescendants('a', api.buildChildrenMap(nodes)), 1);
+  assert.equal(api.getLineage('a', api.buildPersonMap(nodes)), 'B ← A');
+});

@@ -21,10 +21,10 @@
 
 ## التحقق المحلي من صلاحيات قاعدة البيانات
 
-أُجريت اختبارات SQL فعلية في PostgreSQL عبر PGlite، في بيئة معزولة دون الاتصال ببيانات الإنتاج. لإعادة الاختبار دون إضافة اعتماد إلى التطبيق:
+أُجريت اختبارات SQL فعلية في PostgreSQL عبر PGlite، في بيئة معزولة دون الاتصال ببيانات الإنتاج. لإعادة الاختبار باستخدام اعتماد التطوير المثبت في المشروع:
 
 ```sh
-npm install --prefix work/feedback-db-check --no-audit --no-fund --package-lock=false @electric-sql/pglite@0.3.14
+npm install
 node --test tests/visitor-feedback.test.cjs tests/visitor-feedback-rls.test.cjs
 ```
 

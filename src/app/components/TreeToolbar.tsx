@@ -15,9 +15,6 @@ interface Props {
   onNavigateSearch: (direction: 'prev' | 'next') => void;
   onAddPerson: () => void;
   onOpenAdmin: () => void;
-  onImport: (data: Person[], merge: boolean) => void;
-  onExportCSV: () => void;
-  onExportJSON: () => void;
   onOpenSettings: () => void;
   onPrint?: () => void;
   cardsFrozen: boolean;
@@ -143,6 +140,7 @@ export default function TreeToolbar({
               🖨️ طباعة
             </button>
           </div>
+          {totalPersons > 0 && <>
           <div className={hasControls ? 'hidden lg:block' : ''}>
             <span className="stat-pill whitespace-nowrap">
               <span className="inline-block h-2 w-2 rounded-full bg-primary" />
@@ -155,6 +153,7 @@ export default function TreeToolbar({
               {totalBranches.toLocaleString('ar-EG')} فرع
             </span>
           </div>
+          </>}
         </div>
       </div>
     </div>);

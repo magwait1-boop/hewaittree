@@ -61,7 +61,7 @@ export default function NodeModal({ editing, parentId, persons, currentUser, per
       ...data,
       id,
       // تأكيد تحويل الإحداثيات لأرقام عند الحفظ لمنع طيران البطاقة
-      manualX: Number(data.manualX) || 3000,
+      manualX: Number(data.manualX ?? 3000),
       manualY: Number(data.manualY) || 0,
       cardBgColor: data.cardBgColor || undefined,
       cardTextColor: data.cardTextColor || undefined,

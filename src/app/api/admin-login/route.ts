@@ -1,41 +1,50 @@
-import { verifyLegacyAdmin } from '@/lib/server/legacyAdmin';
+import { createClient } from '@supabase/supabase-js';
 
-export const runtime = 'nodejs';
-
-const responseHeaders = { 'Cache-Control': 'no-store' };
-
-/** Preserve legacy tree login without shipping its password in browser JavaScript. */
+// Authenticate the bearer with GoTrue and resolve permissions in Postgres.
+// No service key: all subsequent writes must pass the same database policies.
 export async function POST(request: Request) {
-  const origin = request.headers.get('origin');
-  if (origin && origin !== new URL(request.url).origin) {
-    return Response.json({ authenticated: false }, { status: 403, headers: responseHeaders });
+  const reply = (status: number, user: unknown = null) =>
+    Response.json({ user }, { status, headers: { 'Cache-Control': 'no-store' } });
+  // Next may rewrite request.url to localhost behind its internal proxy.
+  // Only accept the actual browser origin, never arbitrary forwarded headers.
+  const url = new URL(request.url);
+  const host = request.headers.get('host') ?? url.host;
+  const local = /^(localhost|127\.0\.0\.1|\[::1\])(:\d+)?$/.test(host);
+  const expected = process.env.TREE_APP_ORIGIN ?? (local ? url.protocol : 'https:') + '//' + host;
+  const site = request.headers.get('sec-fetch-site');
+  if (request.headers.get('origin') !== expected || (site && site !== 'same-origin'))
+    return reply(403);
+  if (Number(request.headers.get('content-length')) > 0 || request.headers.has('transfer-encoding'))
+    return reply(400);
+  // NextRequest can expose a readable stream even for a zero-byte POST.
+  if (request.body) {
+    const reader = request.body.getReader();
+    try {
+      if (!(await reader.read()).done) return reply(400);
+    } catch {
+      return reply(400);
+    } finally {
+      reader.releaseLock();
+    }
   }
-  if (!request.headers.get('content-type')?.startsWith('application/json')) {
-    return Response.json({ authenticated: false }, { status: 415, headers: responseHeaders });
-  }
+  const auth = request.headers.get('authorization') || '';
+  if (auth.length > 8192 || !/^Bearer [\w.-]+$/.test(auth)) return reply(401);
   try {
-    const raw = await request.text();
-    if (raw.length > 4096) {
-      return Response.json({ authenticated: false }, { status: 413, headers: responseHeaders });
-    }
-    const data: unknown = JSON.parse(raw);
-    if (
-      !data ||
-      typeof data !== 'object' ||
-      !('username' in data) ||
-      typeof data.username !== 'string' ||
-      !('password' in data) ||
-      typeof data.password !== 'string'
-    ) {
-      return Response.json({ authenticated: false }, { status: 400, headers: responseHeaders });
-    }
-    const authenticated = await verifyLegacyAdmin(data.username, data.password);
-    return Response.json(
-      { authenticated },
-      { status: authenticated ? 200 : 401, headers: responseHeaders }
+    const db = createClient(
+      process.env.NEXT_PUBLIC_SUPABASE_URL!,
+      process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!,
+      {
+        auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false },
+        global: { headers: { Authorization: auth } },
+      }
     );
-  } catch (error) {
-    const status = error instanceof SyntaxError ? 400 : 503;
-    return Response.json({ authenticated: false }, { status, headers: responseHeaders });
+    const identity = await db.auth.getUser(auth.slice(7));
+    if (identity.error || !identity.data.user) return reply(401);
+    const { data, error } = await db.rpc('tree_identity');
+    if (error) return reply(503);
+    if (!data || !['admin', 'supervisor'].includes(data.role)) return reply(403);
+    return reply(200, data);
+  } catch {
+    return reply(503);
   }
 }

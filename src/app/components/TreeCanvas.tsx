@@ -590,7 +590,7 @@ export default function TreeCanvas({
           fontSize={18}
           fontFamily="Tajawal, sans-serif"
         >
-          لا توجد بيانات — قم باستيراد ملف أو إضافة أشخاص
+          لا توجد بيانات متاحة للعرض
         </text>
       )}
     </svg>

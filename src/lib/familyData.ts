@@ -175,11 +175,11 @@ export function getGeneration(id: string, personMap: Map<string, Person>): numbe
 export function getLineage(id: string, personMap: Map<string, Person>): string {
   const names: string[] = [];
   let curr = personMap.get(id);
-  let safety = 0;
-  while (curr && safety < 50) {
+  const visited = new Set<string>();
+  while (curr && !visited.has(curr.id)) {
+    visited.add(curr.id);
     names.push(curr.name);
     curr = curr.fatherId ? personMap.get(curr.fatherId) : undefined;
-    safety++;
   }
   return names.reverse().join(' ← ');
 }
@@ -190,11 +190,7 @@ export function getTotalDescendants(
   memo: Map<string, number> = new Map()
 ): number {
   if (memo.has(id)) return memo.get(id)!;
-  const children = childrenMap.get(id) || [];
-  let count = children.length;
-  for (const cid of children) {
-    count += getTotalDescendants(cid, childrenMap, memo);
-  }
+  const count = getDescendantIds(id, childrenMap).size;
   memo.set(id, count);
   return count;
 }
@@ -206,9 +202,10 @@ export function getDescendantIds(
   const result = new Set<string>();
   const queue = [id];
   while (queue.length > 0) {
-    const curr = queue.shift()!;
+    const curr = queue.pop()!;
     const children = childrenMap.get(curr) || [];
     for (const c of children) {
+      if (c === id || result.has(c)) continue;
       result.add(c);
       queue.push(c);
     }

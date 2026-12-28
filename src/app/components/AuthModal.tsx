@@ -34,12 +34,12 @@ export default function AuthModal({ onLogin, onClose }: Props) {
 
         <form onSubmit={handleSubmit(onSubmit)} className="space-y-4">
           <div>
-            <label className="settings-label">اسم المستخدم *</label>
+            <label className="settings-label">البريد الإلكتروني *</label>
             <input
               type="text"
               className="custom-input"
-              placeholder="أدخل اسم المستخدم"
-              {...register('username', { required: 'اسم المستخدم مطلوب' })}
+              placeholder="أدخل البريد الإلكتروني"
+              {...register('username', { required: 'البريد الإلكتروني مطلوب' })}
             />
             {errors.username && <p className="text-danger text-xs mt-1">{errors.username.message}</p>}
           </div>

@@ -16,6 +16,7 @@ const FEEDBACK_FIELDS = 'id,name,phone,message,status,created_at';
 export function feedbackErrorMessage(error: unknown): string {
   const code =
     typeof error === 'object' && error !== null && 'code' in error ? String(error.code) : '';
+  if (code === 'PT429') return 'وصلت رسالة مماثلة أو تكرّر الإرسال. يرجى الانتظار قبل المحاولة مجددًا.';
   if (code === '42P01' || code === 'PGRST205' || code === 'PGRST204') {
     return 'خدمة الرسائل غير مفعلة حاليًا. يرجى المحاولة لاحقًا.';
   }
@@ -27,7 +28,7 @@ export async function submitVisitorFeedback(input: VisitorFeedbackInput): Promis
   if (!result.valid) throw new Error(Object.values(result.errors)[0]);
 
   // Do not request a returned row: visitors have INSERT permission only.
-  const { error } = await createClient().from('visitor_feedback').insert(result.value);
+  const { error } = await createClient('inbox').from('visitor_feedback').insert(result.value);
   if (error) throw new Error(feedbackErrorMessage(error));
 }
 
@@ -36,7 +37,7 @@ export async function getFeedbackAdminAccess(): Promise<{
   allowed: boolean;
   email: string;
 }> {
-  const client = createClient();
+  const client = createClient('inbox');
   const {
     data: { user },
     error: authError,
@@ -63,7 +64,7 @@ export async function fetchVisitorFeedback(
 ): Promise<{ messages: VisitorFeedback[]; hasMore: boolean }> {
   if (!Number.isSafeInteger(page) || page < 0) throw new Error('رقم الصفحة غير صحيح.');
   const start = page * FEEDBACK_PAGE_SIZE;
-  const { data, error } = await createClient()
+  const { data, error } = await createClient('inbox')
     .from('visitor_feedback')
     .select(FEEDBACK_FIELDS)
     .order('created_at', { ascending: false })
@@ -75,7 +76,7 @@ export async function fetchVisitorFeedback(
 }
 
 export async function markVisitorFeedbackReviewed(id: string): Promise<void> {
-  const { data, error } = await createClient()
+  const { data, error } = await createClient('inbox')
     .from('visitor_feedback')
     .update({ status: 'reviewed' })
     .eq('id', id)

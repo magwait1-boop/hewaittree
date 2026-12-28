@@ -1,5 +1,7 @@
 'use client';
 import React, { useState, useRef, useEffect } from 'react';
+import { createClient } from '@/lib/supabase/client';
+import { parseTreeFile } from '@/lib/treeFiles';
 import { toast } from 'sonner';
 import type { Person } from '@/lib/familyData';
 import { useFamilySession } from '@/contexts/FamilySessionContext';
@@ -50,97 +52,26 @@ export default function DataManagementPanel({ onReset, onImport, onExportCSV, on
     toast.success('تم تسجيل الخروج من الجلسة');
   };
 
+  const recordFailure = async (reason: 'file_size' | 'file_format') => {
+    const { error } = await createClient().rpc('tree_file_rejected', { reason });
+    if (error) toast.warning('لم يمكن تسجيل سبب الرفض في سجل الاستيراد');
+  };
+
   const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
-    if (!file || !onImport) return;
-    const reader = new FileReader();
-    reader.onload = (ev) => {
-      const text = ev.target?.result as string;
-      try {
-        let data: Person[] = [];
-        if (file.name.endsWith('.json')) {
-          data = JSON.parse(text);
-        } else {
-          const lines = text.replace(/\r/g, '').split('\n').filter(Boolean);
-          const delim = lines[0].includes(';') ? ';' : ',';
-          const rawHeader = lines[0].startsWith('\uFEFF') ? lines[0].slice(1) : lines[0];
-          const headers = rawHeader.split(delim).map((h) => h.trim());
-
-          const parseCSVLine = (line: string, sep: string): string[] => {
-            const result: string[] = [];
-            let current = '';
-            let inQuotes = false;
-            for (let ci = 0; ci < line.length; ci++) {
-              const ch = line[ci];
-              if (ch === '"') {
-                if (inQuotes && line[ci + 1] === '"') { current += '"'; ci++; }
-                else { inQuotes = !inQuotes; }
-              } else if (ch === sep && !inQuotes) {
-                result.push(current.trim());
-                current = '';
-              } else {
-                current += ch;
-              }
-            }
-            result.push(current.trim());
-            return result;
-          };
-
-          const strOrNull = (val: string | undefined): string | undefined => {
-            if (val === undefined || val.trim() === '') return undefined;
-            return val.trim();
-          };
-          const parseF = (val: string | undefined): number => {
-            if (!val || val.trim() === '') return 0;
-            const n = parseFloat(val);
-            return isNaN(n) ? 0 : n;
-          };
-          const parseOptF = (val: string | undefined): number | undefined => {
-            if (!val || val.trim() === '') return undefined;
-            const n = parseFloat(val);
-            return isNaN(n) ? undefined : n;
-          };
-
-          data = lines.slice(1).map((line, i) => {
-            const cols = parseCSVLine(line, delim);
-            const obj: Record<string, string> = {};
-            headers.forEach((h, idx) => { obj[h] = cols[idx]?.trim() ?? ''; });
-            const rawX = obj.manualX ?? obj.X ?? obj.x ?? '';
-            const rawY = obj.manualY ?? obj.Y ?? obj.y ?? '';
-            return {
-              id: obj.id || `p_import_${Date.now()}_${i}`,
-              name: obj.name || obj['الاسم'] || '',
-              gender: (obj.gender?.trim() as Person['gender']) || '',
-              motherName: strOrNull(obj.motherName),
-              fatherId: obj.fatherId?.trim() || '',
-              fatherName: strOrNull(obj.fatherName),
-              branch: obj.branch?.trim() || '',
-              birthDate: strOrNull(obj.birthDate),
-              deathDate: strOrNull(obj.deathDate),
-              notes: strOrNull(obj.notes),
-              leafColor: strOrNull(obj.leafColor),
-              edgeColor: strOrNull(obj.edgeColor),
-              nodeScale: parseOptF(obj.nodeScale),
-              manualX: parseF(rawX),
-              manualY: parseF(rawY),
-              cardBgColor: strOrNull(obj.cardBgColor),
-              cardTextColor: strOrNull(obj.cardTextColor),
-              cardWidth: parseOptF(obj.cardWidth),
-              cardHeight: parseOptF(obj.cardHeight),
-              cardFontSize: parseOptF(obj.cardFontSize),
-              cardBorderColor: strOrNull(obj.cardBorderColor),
-              cardBorderWidth: parseOptF(obj.cardBorderWidth),
-              cardBorderRadius: parseOptF(obj.cardBorderRadius),
-            } as Person;
-          }).filter((p) => p.name);
-        }
-        onImport(data, false);
-      } catch {
-        alert('خطأ في قراءة الملف');
-      }
-      if (fileInputRef.current) fileInputRef.current.value = '';
-    };
-    reader.readAsText(file, 'UTF-8');
+    e.target.value='';
+    if (!file || !onImport || !isAdmin) return;
+    if (!/\.(csv|json|txt)$/i.test(file.name) || file.size>32*1024*1024) {
+      void recordFailure(file.size > 32*1024*1024 ? 'file_size' : 'file_format');
+      toast.error('اختر ملف شجرة نصيًا لا يتجاوز 32 ميجابايت'); return;
+    }
+    void file.arrayBuffer().then(bytes=>{
+      const data=parseTreeFile(new TextDecoder('utf-8',{fatal:true}).decode(bytes),/\.json$/i.test(file.name));
+      if(window.confirm('فحص '+data.length+' سجلًا وإضافة المعرّفات الجديدة فقط دون استبدال الموجود؟')) onImport(data,false);
+    }).catch(()=>{
+      void recordFailure('file_format');
+      toast.error('ملف غير صالح. تحقق من الحقول والمعرّفات وسلسلة الآباء.');
+    });
   };
 
   const storageItems = [
@@ -173,7 +104,7 @@ export default function DataManagementPanel({ onReset, onImport, onExportCSV, on
           </div>
           <div className="info-row">
             <span className="info-label">المزامنة</span>
-            <span className="info-value text-xs text-green-400 font-semibold">✓ مفعّلة — جميع الأجهزة ترى نفس البيانات</span>
+            <span className="info-value text-xs text-green-400 font-semibold">وفق صلاحيات الحساب</span>
           </div>
         </div>
       </div>
@@ -183,7 +114,7 @@ export default function DataManagementPanel({ onReset, onImport, onExportCSV, on
         <div className="settings-section">
           <span className="settings-label">📂 استيراد وتصدير البيانات</span>
           <p className="text-xs text-muted-foreground mb-3">
-            استيراد ملف CSV أو JSON لاستبدال بيانات الشجرة، أو تصدير نسخة احتياطية
+            استيراد ملف CSV أو JSON كشجرة كاملة لإضافة السجلات الجديدة فقط دون تغيير الموجود، أو تصدير نسخة احتياطية
           </p>
           <div className="grid grid-cols-2 gap-3">
             <button
@@ -275,8 +206,8 @@ export default function DataManagementPanel({ onReset, onImport, onExportCSV, on
             <span className="info-value text-xs font-mono text-primary">Supabase — جدول fam_nodes</span>
           </div>
           <div className="info-row">
-            <span className="info-label">الـ Fallback</span>
-            <span className="info-value text-xs">localStorage — fam_nodes_backup</span>
+            <span className="info-label">عند انقطاع الاتصال</span>
+            <span className="info-value text-xs">لا تُعرض نسخة محلية من سجلات الأسرة</span>
           </div>
           <div className="info-row">
             <span className="info-label">الطلبات المعلقة</span>

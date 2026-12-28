@@ -29,7 +29,7 @@ export default function TreeHeader({
             شجرة عائلة آل حويت
           </span>
           <span className="hidden text-xs font-medium leading-tight text-muted-foreground sm:block">
-            كفر هلال 🌳 — {(totalPersons ?? 0).toLocaleString('ar-EG')} فرد
+            كفر هلال 🌳 {totalPersons !== undefined && <>— {totalPersons.toLocaleString('ar-EG')} فرد</>}
           </span>
         </div>
       </div>

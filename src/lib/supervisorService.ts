@@ -27,7 +27,7 @@ function supervisorError(code: string | undefined, fallback: string) {
 
 export async function fetchSupervisors(): Promise<Supervisor[]> {
   const { data, error } = await createClient()
-    .from('supervisors')
+    .from('tree_supervisors')
     .select(SUPERVISOR_FIELDS)
     .order('username', { ascending: true })
     .returns<Supervisor[]>();
@@ -37,14 +37,15 @@ export async function fetchSupervisors(): Promise<Supervisor[]> {
 
 export async function addSupervisor(
   username: string,
-  password: string,
+  userId: string,
   permissions: SupervisorPermissions = SUPERVISOR_DEFAULT_PERMISSIONS
 ): Promise<Supervisor> {
   const normalizedUsername = username.trim();
-  if (!normalizedUsername || !password.trim()) throw new Error('أدخل اسم المستخدم وكلمة المرور');
+  if (!normalizedUsername || !/^[a-f0-9]{8}(-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(userId.trim()))
+    throw new Error('أدخل اسم المستخدم ومعرّف حساب المصادقة');
   const { data, error } = await createClient()
-    .from('supervisors')
-    .insert({ username: normalizedUsername, password, ...permissions })
+    .from('tree_supervisors')
+    .insert({ username: normalizedUsername, ...permissions, id: userId.trim() })
     .select(SUPERVISOR_FIELDS)
     .single<Supervisor>();
   if (error) throw supervisorError(error.code, 'تعذر إضافة المشرف، حاول مرة أخرى');
@@ -58,7 +59,7 @@ export async function updateSupervisorPermission(
   enabled: boolean
 ): Promise<Supervisor> {
   const { data, error } = await createClient()
-    .from('supervisors')
+    .from('tree_supervisors')
     .update({ [permission]: enabled })
     .eq('id', id)
     .select(SUPERVISOR_FIELDS)
@@ -68,37 +69,9 @@ export async function updateSupervisorPermission(
   return data;
 }
 
-export async function authenticateSupervisor(
-  username: string,
-  password: string
-): Promise<Supervisor | null> {
-  const { data, error } = await createClient()
-    .from('supervisors')
-    .select(SUPERVISOR_FIELDS)
-    .eq('username', username.trim())
-    .eq('password', password)
-    .maybeSingle<Supervisor>();
-  if (error) throw supervisorError(error.code, 'تعذر تسجيل الدخول، حاول مرة أخرى');
-  return data;
-}
-
-export async function fetchSupervisorSession(identity: {
-  username: string;
-  supervisorId?: Supervisor['id'];
-}): Promise<Supervisor | null> {
-  const query = createClient().from('supervisors').select(SUPERVISOR_FIELDS);
-  const { data, error } = await (
-    identity.supervisorId !== undefined
-      ? query.eq('id', identity.supervisorId)
-      : query.eq('username', identity.username)
-  ).maybeSingle<Supervisor>();
-  if (error) throw supervisorError(error.code, 'تعذر تحديث صلاحيات الحساب');
-  return data;
-}
-
 export async function deleteSupervisor(id: Supervisor['id']): Promise<void> {
   const { error } = await createClient()
-    .from('supervisors')
+    .from('tree_supervisors')
     .delete()
     .eq('id', id)
     .select('id')

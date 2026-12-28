@@ -2,14 +2,14 @@
 import React, { useState, useEffect, useMemo, useCallback } from 'react';
 import Link from 'next/link';
 import {
-  MOCK_PERSONS,
+
   buildPersonMap,
   type Person, type PendingRequest,
 } from '@/lib/familyData';
 import AppLogo from '@/components/ui/AppLogo';
 import ThemeToggle from '@/app/components/ThemeToggle';
 import { useFamilySession } from '@/contexts/FamilySessionContext';
-import { fetchAllPersons, upsertPerson, deletePerson } from '@/lib/famNodeService';
+import { fetchAllPersons } from '@/lib/famNodeService';
 import { fetchPendingRequests, updateRequestStatus } from '@/lib/famRequestService';
 import { createClient } from '@/lib/supabase/client';
 
@@ -33,8 +33,6 @@ export default function ModerationClient() {
 
   const loadData = useCallback(async () => {
     if (!canReview) return;
-    const backup = localStorage.getItem('fam_nodes_backup');
-    try { setPersons(backup ? JSON.parse(backup) : MOCK_PERSONS); } catch { setPersons(MOCK_PERSONS); }
     const [remotePersons, requests] = await Promise.all([fetchAllPersons(), fetchPendingRequests()]);
     if (remotePersons) setPersons(remotePersons);
     setPendingRequests(requests);
@@ -83,38 +81,13 @@ export default function ModerationClient() {
     if (!canReview) return false;
     const req = pendingRequests.find(r => r.reqId === reqId);
     if (!req) return false;
-    const applied = req.type === 'delete'
-      ? !!req.targetId && await deletePerson(req.targetId)
-      : !!req.data && await upsertPerson(req.data);
-    if (!applied || !await updateRequestStatus(reqId, 'approved')) {
-      showToast('تعذر اعتماد الطلب، حاول مرة أخرى', 'error');
-      return false;
+    if (!await updateRequestStatus(reqId,'approved')) {
+      showToast('تعذر اعتماد الطلب، راجع الصلاحية وحداثة الطلب', 'error'); return false;
     }
-    if (req.type === 'add' || req.type === 'edit') {
-      if (req.data) {
-        setPersons(prev => {
-          const idx = prev.findIndex(p => p.id === req.data!.id);
-          let updated: Person[];
-          if (idx >= 0) { updated = [...prev]; updated[idx] = req.data!; }
-          else { updated = [...prev, req.data!]; }
-          localStorage.setItem('fam_nodes_backup', JSON.stringify(updated));
-          window.dispatchEvent(new Event('fam_nodes_changed'));
-          return updated;
-        });
-      }
-    } else if (req.type === 'delete' && req.targetId) {
-      setPersons(prev => {
-        const updated = prev
-          .filter(p => p.id !== req.targetId)
-          .map(p => p.fatherId === req.targetId ? { ...p, fatherId: '' } : p);
-        localStorage.setItem('fam_nodes_backup', JSON.stringify(updated));
-        window.dispatchEvent(new Event('fam_nodes_changed'));
-        return updated;
-      });
-    }
+    await loadData();
     setPendingRequests(prev => {
       const updated = prev.filter(r => r.reqId !== reqId);
-      localStorage.setItem('fam_requests', JSON.stringify(updated));
+
       window.dispatchEvent(new Event('fam_requests_changed'));
       return updated;
     });
@@ -131,7 +104,7 @@ export default function ModerationClient() {
     }
     setPendingRequests(prev => {
       const updated = prev.filter(r => r.reqId !== reqId);
-      localStorage.setItem('fam_requests', JSON.stringify(updated));
+
       window.dispatchEvent(new Event('fam_requests_changed'));
       return updated;
     });

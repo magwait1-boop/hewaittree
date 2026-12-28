@@ -5,7 +5,7 @@ const test = require('node:test');
 
 let PGlite;
 try {
-  ({ PGlite } = require(process.env.FEEDBACK_PGLITE_PATH || '../work/feedback-db-check/node_modules/@electric-sql/pglite'));
+  ({ PGlite } = require(process.env.FEEDBACK_PGLITE_PATH || '@electric-sql/pglite'));
 } catch {
   // The PostgreSQL verification dependency is isolated from the application.
 }

@@ -5,19 +5,6 @@
 import { createClient } from '@/lib/supabase/client';
 import type { PendingRequest } from '@/lib/familyData';
 
-function toRow(req: PendingRequest): Record<string, unknown> {
-  return {
-    req_id: req.reqId,
-    type: req.type,
-    data: req.data ? JSON.parse(JSON.stringify(req.data)) : null,
-    target_id: req.targetId ?? null,
-    by_user: req.by,
-    created_at: req.createdAt,
-    status: 'pending',
-    updated_at: new Date().toISOString(),
-  };
-}
-
 function fromRow(row: Record<string, unknown>): PendingRequest {
   return {
     reqId: row.req_id as string,
@@ -50,47 +37,16 @@ export async function fetchPendingRequests(): Promise<PendingRequest[]> {
   }
 }
 
-/** Insert a new pending request into Supabase. */
-export async function insertRequest(req: PendingRequest): Promise<boolean> {
-  const supabase = createClient();
-  try {
-    const row = toRow(req);
-    console.log('[famRequestService] insertRequest row:', row);
-    const { error } = await supabase
-      .from('fam_requests')
-      .upsert(row, { onConflict: 'req_id' });
-
-    if (error) {
-      console.error('[famRequestService] insertRequest error:', error.message, error.code, error.details);
-      return false;
-    }
-    console.log('[famRequestService] insertRequest success:', req.reqId);
-    return true;
-  } catch (err) {
-    console.error('[famRequestService] insertRequest exception:', err);
-    return false;
-  }
+export async function insertRequest(req: PendingRequest) {
+  const { error } = await createClient().rpc('tree_submit', {
+    kind: req.type,
+    target: req.targetId ?? req.data?.id,
+    person: req.data ?? null,
+  });
+  return !error;
 }
 
-/** Mark a request as approved or rejected (updates status). */
-export async function updateRequestStatus(
-  reqId: string,
-  status: 'approved' | 'rejected'
-): Promise<boolean> {
-  const supabase = createClient();
-  try {
-    const { error } = await supabase
-      .from('fam_requests')
-      .update({ status, updated_at: new Date().toISOString() })
-      .eq('req_id', reqId);
-
-    if (error) {
-      console.error('[famRequestService] updateRequestStatus error:', error.message);
-      return false;
-    }
-    return true;
-  } catch (err) {
-    console.error('[famRequestService] updateRequestStatus exception:', err);
-    return false;
-  }
+export async function updateRequestStatus(request_id: string, decision: 'approved' | 'rejected') {
+  const { error } = await createClient().rpc('tree_review', { request_id, decision });
+  return !error;
 }

@@ -19,7 +19,7 @@ import {
 export default function SupervisorsPanel() {
   const [supervisors, setSupervisors] = useState<Supervisor[]>([]);
   const [username, setUsername] = useState('');
-  const [password, setPassword] = useState('');
+  const [userId, setUserId] = useState('');
   const [permissions, setPermissions] = useState<SupervisorPermissions>({
     ...SUPERVISOR_DEFAULT_PERMISSIONS,
   });
@@ -60,8 +60,8 @@ export default function SupervisorsPanel() {
     if (isBusy) return;
     setActionError('');
     const normalizedUsername = username.trim();
-    if (!normalizedUsername || !password.trim()) {
-      setActionError('أدخل اسم المستخدم وكلمة المرور');
+    if (!normalizedUsername || !userId.trim()) {
+      setActionError('أدخل اسم المستخدم ومعرّف المستخدم في Supabase Auth');
       return;
     }
     if (supervisors.some((supervisor) => supervisor.username === normalizedUsername)) {
@@ -70,12 +70,12 @@ export default function SupervisorsPanel() {
     }
     setIsAdding(true);
     try {
-      const supervisor = await addSupervisor(normalizedUsername, password, permissions);
+      const supervisor = await addSupervisor(normalizedUsername, userId, permissions);
       setSupervisors((current) =>
         [...current, supervisor].sort((a, b) => a.username.localeCompare(b.username, 'ar'))
       );
       setUsername('');
-      setPassword('');
+      setUserId('');
       setPermissions({ ...SUPERVISOR_DEFAULT_PERMISSIONS });
       toast.success('تمت إضافة المشرف بنجاح');
     } catch (error) {
@@ -154,16 +154,16 @@ export default function SupervisorsPanel() {
             />
           </div>
           <div className="min-w-0">
-            <label htmlFor="supervisor-password" className="settings-label">
-              كلمة المرور
+            <label htmlFor="supervisor-userId" className="settings-label">
+              معرّف المستخدم في Supabase Auth
             </label>
             <input
-              id="supervisor-password"
-              type="password"
-              value={password}
-              onChange={(event) => setPassword(event.target.value)}
-              placeholder="أدخل كلمة المرور"
-              autoComplete="new-password"
+              id="supervisor-userId"
+              type="text"
+              value={userId}
+              onChange={(event) => setUserId(event.target.value)}
+              placeholder="أدخل معرّف المستخدم في Supabase Auth"
+              autoComplete="off"
               className="custom-input"
               required
               disabled={isBusy}

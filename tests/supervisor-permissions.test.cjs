@@ -82,8 +82,8 @@ function serviceFixture(result) {
 
 test('creating a supervisor persists the requested defaults without reading passwords', async () => {
   const { calls, service } = serviceFixture({ data: { id: 'id-1' }, error: null });
-  await service.addSupervisor('  supervisor  ', ' password ');
-  assert.deepEqual(calls.find(call => call[0] === 'insert')[1], { username: 'supervisor', password: ' password ', can_edit: true, can_delete: false, can_moderate: true, can_style: false });
+  await service.addSupervisor('  supervisor  ', '00000000-0000-4000-8000-000000000001');
+  assert.deepEqual(calls.find(call => call[0] === 'insert')[1], { username: 'supervisor', id: '00000000-0000-4000-8000-000000000001', can_edit: true, can_delete: false, can_moderate: true, can_style: false });
   assert.equal(calls.find(call => call[0] === 'select')[1].includes('password'), false);
 });
 
@@ -95,11 +95,13 @@ test('permission updates write one flag and target the selected supervisor id', 
   assert.equal(calls.find(call => call[0] === 'select')[1].includes('password'), false);
 });
 
-test('supervisor login reads permissions while filtering exact credentials', async () => {
-  const { calls, service } = serviceFixture({ data: null, error: null });
-  assert.equal(await service.authenticateSupervisor('  user  ', ' password '), null);
-  assert.deepEqual(calls.filter(call => call[0] === 'eq'), [['eq', 'username', 'user'], ['eq', 'password', ' password ']]);
-  assert.equal(calls.find(call => call[0] === 'select')[1].includes('password'), false);
+test('only Auth UUIDs may be linked and no supervisor password is queried',async()=>{
+  const {calls,service}=serviceFixture({});
+  await assert.rejects(service.addSupervisor('user','not-a-uuid'));
+  assert.deepEqual(calls,[]);
+  assert.equal(service.authenticateSupervisor,undefined);
+  const source=fs.readFileSync(path.join(__dirname,'../src/lib/supervisorService.ts'),'utf8');
+  assert.doesNotMatch(source,/password/i);
 });
 
 test('revoked or failed permission writes reject instead of reporting success', async () => {

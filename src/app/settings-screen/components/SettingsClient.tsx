@@ -3,7 +3,8 @@ import React, { useState, useEffect, useCallback } from 'react';
 import AppLogo from '@/components/ui/AppLogo';
 import ThemeToggle from '@/app/components/ThemeToggle';
 import { DEFAULT_SETTINGS, LOCAL_SETTINGS_PENDING_KEY, type AppSettings, type Person } from '@/lib/familyData';
-import { fetchSettings, saveSettings, fetchAllPersons, replaceAllPersons } from '@/lib/famNodeService';
+import { fetchSettings, saveSettings, fetchAllPersons, importPersons } from '@/lib/famNodeService';
+import { exportTreeCSV } from '@/lib/treeFiles';
 import { createClient } from '@/lib/supabase/client';
 import { normalizeSettings } from '@/lib/familyData';
 import { Toaster, toast } from 'sonner';
@@ -71,7 +72,7 @@ export default function SettingsClient() {
     loadSettings();
 
     // Load persons for export
-    fetchAllPersons().then(p => { if (p) setPersons(p); });
+    if(currentUser?.role==='admin') fetchAllPersons().then(p => { if (p) setPersons(p); });
   }, []);
 
   // ── Realtime subscription for app_settings ────────────────────────────────
@@ -132,9 +133,11 @@ export default function SettingsClient() {
   const handleReset = useCallback(async () => {
     if (!permissions.can_style) return;
     if (window.confirm('هل تريد إعادة ضبط جميع الإعدادات للقيم الافتراضية؟')) {
-      setSettings(DEFAULT_SETTINGS);
       const defaultJson = JSON.stringify(DEFAULT_SETTINGS);
-      await saveSettings(DEFAULT_SETTINGS as unknown as Record<string, unknown>);
+      if (!await saveSettings(DEFAULT_SETTINGS as unknown as Record<string, unknown>)) {
+        toast.error('تعذّر حفظ الإعدادات الافتراضية'); return;
+      }
+      setSettings(DEFAULT_SETTINGS);
       localStorage.setItem('fam_settings', defaultJson);
       localStorage.removeItem(LOCAL_SETTINGS_PENDING_KEY);
       window.dispatchEvent(new CustomEvent('fam_settings_changed', { detail: DEFAULT_SETTINGS }));
@@ -147,23 +150,21 @@ export default function SettingsClient() {
     if (currentUser?.role !== 'admin') return;
     const total = data.length;
     const toastId = toast.loading(`جارٍ استيراد ${total.toLocaleString('ar-EG')} شخص...`);
-    const ok = await replaceAllPersons(data);
+    const result=await importPersons(data);
     toast.dismiss(toastId);
-    if (ok) {
-      setPersons(data);
-      toast.success(`✅ تم استيراد ${total.toLocaleString('ar-EG')} شخص`);
-    } else {
-      toast.error('تعذّر الاستيراد — تحقق من الاتصال');
+    if (result.outcome!=='ok') {
+      toast.error(result.outcome==='unconfirmed'?'تعذر تأكيد النتيجة. راجع سجل الاستيراد قبل إعادة المحاولة':'رُفض الملف دون تغيير الشجرة. راجع التعارضات والأنساب ('+result.outcome+')');
+      return;
     }
+    const fresh=await fetchAllPersons();
+    if(fresh) setPersons(fresh);
+    else {setPersons([]);toast.warning('تعذر إعادة تحميل الشجرة. حدّث الصفحة قبل التصدير');}
+    toast.success('تمت إضافة '+result.inserted+' سجل. بقيت جميع السجلات السابقة دون تغيير');
   }, [currentUser]);
 
   const handleExportCSV = useCallback(() => {
-    const headers = 'id,name,gender,fatherId,branch,birthDate,deathDate,notes,leafColor,nodeScale,manualX,manualY';
-    const rows = persons.map(p =>
-      [p.id, p.name, p.gender, p.fatherId, p.branch, p.birthDate || '', p.deathDate || '',
-       p.notes || '', p.leafColor || '', p.nodeScale || 1, p.manualX, p.manualY].join(',')
-    );
-    const csv = '\uFEFF' + headers + '\n' + rows.join('\n');
+    if (!persons.length) return;
+    const csv=exportTreeCSV(persons);
     const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a'); a.href = url; a.download = 'family_tree.csv'; a.click();
@@ -172,6 +173,7 @@ export default function SettingsClient() {
   }, [persons]);
 
   const handleExportJSON = useCallback(() => {
+    if (!persons.length) return;
     const json = JSON.stringify(persons, null, 2);
     const blob = new Blob([json], { type: 'application/json' });
     const url = URL.createObjectURL(blob);

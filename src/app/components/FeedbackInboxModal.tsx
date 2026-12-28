@@ -13,7 +13,7 @@ import {
 type Access = 'checking' | 'signed-out' | 'forbidden' | 'ready' | 'error';
 
 export default function FeedbackInboxModal({ onClose }: { onClose: () => void }) {
-  const [client] = useState(createClient);
+  const [client] = useState(()=>createClient('inbox'));
   const [access, setAccess] = useState<Access>('checking');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');

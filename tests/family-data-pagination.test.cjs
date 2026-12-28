@@ -32,7 +32,7 @@ function fixture(rows, { errorOnPage, throwOnPage } = {}) {
   const ranges = [];
   const client = {
     from(table) {
-      assert.equal(table, 'fam_nodes');
+      assert.equal(table, 'tree_directory');
       const orders = [];
       const query = {
         select(columns) {
