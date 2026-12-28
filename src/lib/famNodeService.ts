@@ -3,6 +3,7 @@
  * Handles snake_case (DB) ↔ camelCase (app) conversion.
  */
 
+import { withNameConfirmation } from './nameConfirmation';
 import { createClient } from '@/lib/supabase/client';
 import type { Person } from '@/lib/familyData';
 
@@ -201,20 +202,26 @@ export async function writePerson(
   target: string,
   person: Person | null
 ) {
-  const { error } = await createClient().rpc('tree_write', { kind, target, person });
-  return !error;
+  return withNameConfirmation((confirm_name) =>
+    createClient().rpc('tree_write', { kind, target, person, confirm_name })
+  );
 }
 
-export async function importPersons(persons: Person[], fullSnapshot = true) {
+export async function importPersons(
+  persons: Person[],
+  fullSnapshot = true,
+  confirmedIds: string[] = []
+) {
   try {
     const { data, error } = await createClient().rpc('tree_import', {
       payload: persons.map(toRow),
       full_snapshot: fullSnapshot,
+      confirmed_ids: confirmedIds,
     });
-    if (error || !data) return { outcome: 'unconfirmed', inserted: 0 };
-    return data as { outcome: string; inserted: number };
+    if (error || !data) return { outcome: 'unconfirmed', inserted: 0, matches: undefined };
+    return data as { outcome: string; inserted: number; matches?: string[] };
   } catch {
-    return { outcome: 'unconfirmed', inserted: 0 };
+    return { outcome: 'unconfirmed', inserted: 0, matches: undefined };
   }
 }
 

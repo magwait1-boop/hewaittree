@@ -91,7 +91,7 @@ export default function AdminModal({ requests: initialRequests, personMap, onApp
                       <div className="text-xs text-muted-foreground space-y-1">
                         <p>المشرف: <span className="text-foreground/70 font-semibold">{req.by}</span></p>
                         <p>التاريخ: <span className="text-foreground/70">{req.createdAt}</span></p>
-                        {req.data?.branch && <p>الفرع: <span className="text-foreground/70">{req.data.branch}</span></p>}
+                        {req.data?.branch && <p>التسمية المسجلة: <span className="text-foreground/70">{req.data.branch}</span></p>}
                         {req.data?.gender && <p>الجنس: <span className="text-foreground/70">{req.data.gender}</span></p>}
                         {req.data?.fatherId && (
                           <p>الأب: <span className="text-foreground/70">{personMap.get(req.data.fatherId)?.name || req.data.fatherId}</span></p>

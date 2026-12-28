@@ -27,7 +27,7 @@ test('admins retain all capabilities and guests have none', () => {
 });
 
 const hooks = { ...React, useMemo: callback => callback(), useRef: current => ({ current }) };
-const familyData = { getGeneration: () => 1, getLineage: () => '', getTotalDescendants: () => 0 };
+const familyData = { mainBranches: () => [], mainBranchOf: () => undefined, getGeneration: () => 1, getLineage: () => '', getTotalDescendants: () => 0 };
 const dependencies = { react: hooks, '@/lib/familyData': familyData, '@/lib/familyPermissions': permissions };
 const Toolbar = loadTs('src/app/components/TreeToolbar.tsx', dependencies).default;
 const Sidebar = loadTs('src/app/components/TreeSidebar.tsx', dependencies).default;

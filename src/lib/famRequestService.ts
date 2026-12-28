@@ -2,6 +2,7 @@
  * Service layer for persisting pending requests to Supabase fam_requests table.
  */
 
+import { withNameConfirmation } from './nameConfirmation';
 import { createClient } from '@/lib/supabase/client';
 import type { PendingRequest } from '@/lib/familyData';
 
@@ -47,6 +48,7 @@ export async function insertRequest(req: PendingRequest) {
 }
 
 export async function updateRequestStatus(request_id: string, decision: 'approved' | 'rejected') {
-  const { error } = await createClient().rpc('tree_review', { request_id, decision });
-  return !error;
+  return withNameConfirmation((confirm_name) =>
+    createClient().rpc('tree_review', { request_id, decision, confirm_name })
+  );
 }

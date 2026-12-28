@@ -1,4 +1,8 @@
-# Next.js
+# شجرة عائلة آل حويت بكفر هلال
+
+راجع [قواعد الأسماء والنسب والفروع الأربعة](docs/genealogy-rules-ar.md) و[تعليمات المشروع](AGENTS.md) قبل التطوير.
+
+## Next.js
 
 A modern Next.js 15 application built with TypeScript and Tailwind CSS.
 

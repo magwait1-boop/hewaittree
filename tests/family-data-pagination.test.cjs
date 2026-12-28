@@ -11,6 +11,7 @@ function loadService(createClient) {
   });
   const module = { exports: {} };
   new Function('require', 'module', 'exports', 'console', outputText)(name => {
+    if (name === './nameConfirmation') return {};
     if (name === '@/lib/supabase/client') return { createClient };
     throw new Error(`Unexpected dependency: ${name}`);
   }, module, module.exports, { log() {}, error() {} });

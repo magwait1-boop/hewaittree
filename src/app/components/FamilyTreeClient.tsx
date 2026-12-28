@@ -442,7 +442,9 @@ export default function FamilyTreeClient() {
   const handleSavePerson = useCallback(async (data: Person) => {
     if (!permissions.can_edit) return;
     if (currentUser?.role === 'admin') {
-      if (!await writePerson(editingPerson ? 'edit':'add',data.id,data)) {
+      const saved = await writePerson(editingPerson ? 'edit' : 'add', data.id, data);
+      if (saved === 'cancelled') return;
+      if (saved !== true) {
         toast.error('تعذر الحفظ، راجع البيانات والصلاحية'); return;
       }
       setPersons(prev=>prev.some(p=>p.id===data.id)?prev.map(p=>p.id===data.id?data:p):[...prev,data]);
@@ -470,7 +472,7 @@ export default function FamilyTreeClient() {
   const handleDeletePerson = useCallback(async (id: string) => {
     if (!permissions.can_delete) return;
     if (currentUser?.role === 'admin') {
-      if (!await writePerson('delete',id,null)) {
+      if ((await writePerson('delete',id,null)) !== true) {
         toast.error('تعذّر الحذف. تحقق من الصلاحية ووجود أبناء مرتبطين'); return;
       }
       setPersons(prev=>prev.filter(p=>p.id!==id));
@@ -498,7 +500,12 @@ export default function FamilyTreeClient() {
     if (!permissions.can_moderate) return;
     const req = pendingRequests.find(r => r.reqId === reqId);
     if (!req) return;
-    if (!await updateRequestStatus(reqId,'approved')) {
+    const result = await updateRequestStatus(reqId, 'approved');
+    if (result === 'cancelled') return;
+    if (result === 'admin_required') {
+      toast.error('تطابق الاسم والأب مع سجل آخر. يحتاج هذا الطلب إلى تأكيد المدير.'); return;
+    }
+    if (result !== true) {
       toast.error('تعذر اعتماد الطلب. تحقق من صلاحية المراجع وحداثة الطلب'); return;
     }
     const fresh=await fetchAllPersons();
@@ -509,7 +516,7 @@ export default function FamilyTreeClient() {
 
   const handleRejectRequest = useCallback(async (reqId: string) => {
     if (!permissions.can_moderate) return;
-    if (!await updateRequestStatus(reqId, 'rejected')) {
+    if ((await updateRequestStatus(reqId, 'rejected')) !== true) {
       toast.error('تعذر رفض الطلب');
       return;
     }

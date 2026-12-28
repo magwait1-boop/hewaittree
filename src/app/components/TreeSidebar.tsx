@@ -1,7 +1,7 @@
 'use client';
 import React, { useMemo } from 'react';
 import type { Person } from '@/lib/familyData';
-import { getGeneration, getLineage, getTotalDescendants } from '@/lib/familyData';
+import { mainBranchOf, getGeneration, getLineage, getTotalDescendants } from '@/lib/familyData';
 import type { CurrentUser } from './FamilyTreeClient';
 import { getPermissions } from '@/lib/familyPermissions';
 
@@ -72,6 +72,7 @@ export default function TreeSidebar({
 
   }
 
+  const mainBranch = mainBranchOf(person.id, personMap);
   const branchColor = BRANCH_COLORS[person.branch] || '#94a3b8';
 
   return (
@@ -91,12 +92,13 @@ export default function TreeSidebar({
           <div className="min-w-0">
             <h2 id={titleId} className="text-base font-black text-foreground leading-snug break-words">{person.name}</h2>
             <div className="flex flex-wrap items-center gap-2 mt-1">
+              {mainBranch && <span className="text-xs font-bold">الفرع الرئيسي: {mainBranch.name}</span>}
               {person.branch &&
               <span
                 className="text-xs font-semibold px-2 py-0.5 rounded-full"
                 style={{ background: `${branchColor}22`, color: `var(--branch-badge-text, ${branchColor})`, border: `1px solid ${branchColor}44` }}>
 
-                  {person.branch}
+                  التسمية المسجلة: {person.branch}
                 </span>
               }
               {person.gender &&

@@ -91,7 +91,7 @@ revoke all on public.tree_directory from public,anon,authenticated;
 grant select on public.tree_directory to anon,authenticated;
 
 -- Serialize all genealogy mutations. No administrator writes through table grants.
-create function public.tree_change(kind text, person jsonb, target text)
+create function public.tree_change(kind text, person jsonb, target text, confirm_name boolean default false)
 returns void language plpgsql security definer set search_path = '' as $$
 declare
   item public.fam_nodes; old_node public.fam_nodes; parent text; seen text[] := array[target];
@@ -130,9 +130,20 @@ begin
   item.manual_x:=coalesce(item.manual_x,0);
   item.manual_y:=coalesce(item.manual_y,0);
   item.updated_at:=clock_timestamp();
+  -- A name is never an identity key. Recheck under the write lock on retry.
+  if btrim(item.name)<>'بنت'
+    and (kind='add' or (btrim(old_node.name),old_node.father_id)
+      is distinct from (btrim(item.name),item.father_id))
+    and exists(select from public.fam_nodes f where f.id<>target
+      and f.father_id=item.father_id and btrim(f.name)=btrim(item.name)) then
+    if not public.tree_can('admin') then
+      raise exception 'tree_admin_required' using errcode='PT403';
+    end if;
+    if confirm_name is not true then
+      raise exception 'tree_name_match' using errcode='PT409';
+    end if;
+  end if;
   if kind='add' then
-    if exists(select from public.fam_nodes where name=item.name and father_id=item.father_id and branch=item.branch)
-      then raise exception 'review duplicate'; end if;
     insert into public.fam_nodes select item.*;
   else
     update public.fam_nodes set
@@ -145,13 +156,13 @@ begin
       where id=target;
   end if;
 end $$;
-revoke execute on function public.tree_change(text,jsonb,text) from public,anon,authenticated;
+revoke execute on function public.tree_change(text,jsonb,text,boolean) from public,anon,authenticated;
 
-create function public.tree_write(kind text, person jsonb, target text)
+create function public.tree_write(kind text, person jsonb, target text, confirm_name boolean default false)
 returns void language plpgsql security definer set search_path = '' as $$
 begin
   if not public.tree_can('admin') then raise insufficient_privilege; end if;
-  perform public.tree_change(kind,person,target);
+  perform public.tree_change(kind,person,target,confirm_name);
 end $$;
 
 create function public.tree_style(target text, style jsonb)
@@ -188,7 +199,7 @@ begin
   insert into public.fam_requests(req_id,type,data,target_id,by_user,created_at,submitted_by,target_version)
   values(gen_random_uuid()::text,kind,person,target,public.tree_identity()->>'username',now()::text,auth.uid(),v);
 end $$;
-create function public.tree_review(request_id text, decision text)
+create function public.tree_review(request_id text, decision text, confirm_name boolean default false)
 returns void language plpgsql security definer set search_path = '' as $$
 declare req public.fam_requests;
 begin
@@ -213,7 +224,7 @@ begin
       if coalesce(req.data->>'notes','')='' then req.data:=req.data-'notes'; end if;
       req.data:=req.data-'motherName'-'fatherName';
     end if;
-    perform public.tree_change(req.type,req.data,req.target_id);
+    perform public.tree_change(req.type,req.data,req.target_id,confirm_name);
   end if;
   update public.fam_requests set status=decision,reviewed_by=auth.uid(),updated_at=now() where req_id=request_id;
 end $$;
@@ -230,9 +241,9 @@ end $$;
 revoke execute on function public.tree_file_rejected(text) from public,anon;
 grant execute on function public.tree_file_rejected(text) to authenticated;
 
-create function public.tree_import(payload jsonb, full_snapshot boolean)
+create function public.tree_import(payload jsonb, full_snapshot boolean, confirmed_ids text[] default '{}')
 returns jsonb language plpgsql security definer set search_path = '' as $$
-declare n integer:=0; added integer:=0; result text:='ok';
+declare n integer:=0; added integer:=0; result text:='ok'; matches text[];
 begin
   if not public.tree_can('admin') then raise insufficient_privilege; end if;
   begin
@@ -251,7 +262,7 @@ begin
       select * from jsonb_populate_recordset(null::public.fam_nodes,payload);
     alter table pg_temp.tree_batch add primary key(id);
     create index on pg_temp.tree_batch(father_id);
-    create index on pg_temp.tree_batch(father_id,branch,btrim(name));
+    create index on pg_temp.tree_batch(father_id,btrim(name));
     analyze pg_temp.tree_batch;
     update pg_temp.tree_batch set updated_at=clock_timestamp();
     if full_snapshot and exists(select from public.fam_nodes f where not exists(select from pg_temp.tree_batch b where b.id=f.id))
@@ -259,12 +270,17 @@ begin
     if exists(select from pg_temp.tree_batch b join public.fam_nodes f using(id)
        where (f.name,f.father_id,f.branch) is distinct from (b.name,b.father_id,b.branch))
       then raise exception 'conflict'; end if;
-    if exists(select from pg_temp.tree_batch b left join public.fam_nodes f on f.id=b.id
-      where f.id is null and (exists(select from public.fam_nodes a where
-        btrim(a.name)=btrim(b.name) and a.father_id=b.father_id and a.branch=b.branch)
-        or exists(select from pg_temp.tree_batch a where a.id<>b.id and btrim(a.name)=btrim(b.name)
-          and a.father_id=b.father_id and a.branch=b.branch)))
-      then raise exception 'duplicate'; end if;
+    -- Compare new people with both the current tree and the rest of this file.
+    -- The primary key check above always runs, including for placeholder names.
+    select array_agg(b.id order by b.id) into matches
+    from pg_temp.tree_batch b left join public.fam_nodes f on f.id=b.id
+    where f.id is null and btrim(b.name)<>'بنت' and (
+      exists(select from public.fam_nodes a where a.father_id=b.father_id and btrim(a.name)=btrim(b.name))
+      or exists(select from pg_temp.tree_batch a where a.id<>b.id
+        and a.father_id=b.father_id and btrim(a.name)=btrim(b.name)));
+    if matches is not null and (matches <@ confirmed_ids) is not true then
+      raise exception 'confirm_names';
+    end if;
     -- Insert only missing IDs. Existing people are never replaced by a CSV.
     insert into public.fam_nodes select b.* from pg_temp.tree_batch b
       where not exists(select from public.fam_nodes f where f.id=b.id);
@@ -279,17 +295,20 @@ begin
   exception when others then
     added:=0;
     result:=case when sqlstate='23505' then 'duplicate'
-      when sqlstate='P0001' and sqlerrm in ('format','size','incomplete','conflict','duplicate','lineage')
+      when sqlstate='P0001' and sqlerrm in ('format','size','incomplete','conflict','duplicate','lineage','confirm_names')
       then sqlerrm else 'invalid' end;
   end;
   insert into public.tree_import_log(actor,submitted,inserted,outcome) values(auth.uid(),n,added,result);
+  if result='confirm_names' then
+    return jsonb_build_object('outcome',result,'inserted',0,'matches',matches);
+  end if;
   return jsonb_build_object('outcome',result,'inserted',added);
 end $$;
 
-revoke execute on function public.tree_import(jsonb,boolean),public.tree_write(text,jsonb,text),
- public.tree_style(text,jsonb),public.tree_submit(text,jsonb,text),public.tree_review(text,text) from public,anon;
-grant execute on function public.tree_import(jsonb,boolean),public.tree_write(text,jsonb,text),
- public.tree_style(text,jsonb),public.tree_submit(text,jsonb,text),public.tree_review(text,text) to authenticated;
+revoke execute on function public.tree_import(jsonb,boolean,text[]),public.tree_write(text,jsonb,text,boolean),
+ public.tree_style(text,jsonb),public.tree_submit(text,jsonb,text),public.tree_review(text,text,boolean) from public,anon;
+grant execute on function public.tree_import(jsonb,boolean,text[]),public.tree_write(text,jsonb,text,boolean),
+ public.tree_style(text,jsonb),public.tree_submit(text,jsonb,text),public.tree_review(text,text,boolean) to authenticated;
 
 create index feedback_rate_window on public.visitor_feedback (ltrim(phone,'+'),created_at);
 create function public.limit_tree_feedback() returns trigger language plpgsql security definer set search_path='' as $$

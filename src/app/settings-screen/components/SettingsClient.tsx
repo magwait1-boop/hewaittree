@@ -4,6 +4,7 @@ import AppLogo from '@/components/ui/AppLogo';
 import ThemeToggle from '@/app/components/ThemeToggle';
 import { DEFAULT_SETTINGS, LOCAL_SETTINGS_PENDING_KEY, type AppSettings, type Person } from '@/lib/familyData';
 import { fetchSettings, saveSettings, fetchAllPersons, importPersons } from '@/lib/famNodeService';
+import { confirmImportNames } from '@/lib/nameConfirmation';
 import { exportTreeCSV } from '@/lib/treeFiles';
 import { createClient } from '@/lib/supabase/client';
 import { normalizeSettings } from '@/lib/familyData';
@@ -150,7 +151,14 @@ export default function SettingsClient() {
     if (currentUser?.role !== 'admin') return;
     const total = data.length;
     const toastId = toast.loading(`جارٍ استيراد ${total.toLocaleString('ar-EG')} شخص...`);
-    const result=await importPersons(data);
+    let result = await importPersons(data);
+    if (result.outcome === 'confirm_names' && result.matches?.length) {
+      if (!confirmImportNames(data, result.matches)) {
+        toast.dismiss(toastId);
+        return;
+      }
+      result = await importPersons(data, true, result.matches);
+    }
     toast.dismiss(toastId);
     if (result.outcome!=='ok') {
       toast.error(result.outcome==='unconfirmed'?'تعذر تأكيد النتيجة. راجع سجل الاستيراد قبل إعادة المحاولة':'رُفض الملف دون تغيير الشجرة. راجع التعارضات والأنساب ('+result.outcome+')');

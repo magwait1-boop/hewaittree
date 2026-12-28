@@ -27,8 +27,14 @@ test('isolated PostgreSQL security and data integrity', async (t) => {
     if (role !== 'owner')
       await db.exec('set role ' + (role === 'guest' ? 'anon' : 'authenticated'));
   }
-  const load = async (rows, full = true) =>
-    (await one('select public.tree_import($1,$2) result', [JSON.stringify(rows), full])).result;
+  const load = async (rows, full = true, confirmed = []) =>
+    (
+      await one('select public.tree_import($1,$2,$3) result', [
+        JSON.stringify(rows),
+        full,
+        confirmed,
+      ])
+    ).result;
   const dump = () => sql('select * from fam_nodes order by id');
   try {
     await db.exec(`
@@ -122,7 +128,7 @@ test('isolated PostgreSQL security and data integrity', async (t) => {
           [[root], 'incomplete'],
           [[root, child, child], 'duplicate'],
           [[root, { ...child, father_id: '' }], 'conflict'],
-          [[root, child, { ...child, id: 'd' }], 'duplicate'],
+          [[root, child, { ...child, id: 'd', father_id: 'd' }], 'lineage'],
           [[root, child, node('new', 'r'), node('b', 'missing')], 'lineage'],
           [[root, child, node('a', 'b'), node('b', 'a')], 'lineage'],
           [[root, child, node('other')], 'lineage'],
@@ -194,6 +200,105 @@ test('isolated PostgreSQL security and data integrity', async (t) => {
         await assert.rejects(edit('r', 'e'), /cycle/);
         await edit('r', '');
         assert.equal((await one("select notes from fam_nodes where id='r'")).notes, 'private');
+      }
+    );
+    const write = (kind, id, name, fatherId, confirmed = false) =>
+      sql('select tree_write($1,$2,$3,$4)', [
+        kind,
+        JSON.stringify({ id, name, fatherId }),
+        id,
+        confirmed,
+      ]);
+    await t.test(
+      'بنت siblings have separate IDs and rename preserves parent and children',
+      async () => {
+        await as('admin');
+        await write('add', 'girl1', 'بنت', 'r');
+        await write('add', 'girl2', 'بنت', 'r');
+        await write('add', 'next', 'Tnext', 'girl1');
+        await assert.rejects(write('add', 'girl1', 'بنت', 'r', true));
+        await write('edit', 'girl1', 'Treal', 'r');
+        const rows = await sql(
+          "select id,name,father_id from fam_nodes where id in ('girl1','girl2','next') order by id"
+        );
+        assert.deepEqual(rows, [
+          { id: 'girl1', name: 'Treal', father_id: 'r' },
+          { id: 'girl2', name: 'بنت', father_id: 'r' },
+          { id: 'next', name: 'Tnext', father_id: 'girl1' },
+        ]);
+      }
+    );
+    await t.test(
+      'name and father match irrespective of branch: stop, confirm, retain both',
+      async () => {
+        const before = await dump();
+        await assert.rejects(write('add', 'same', 'Td', 'r'), { code: 'PT409' });
+        assert.deepEqual(await dump(), before);
+        await write('add', 'same', 'Td', 'r', true);
+        await write('add', 'different', 'Td', 'd');
+        await write('edit', 'same', 'Td', 'r');
+        await assert.rejects(write('edit', 'girl2', 'Td', 'r'), { code: 'PT409' });
+        await write('edit', 'girl2', 'Td', 'r', true);
+        assert.equal(
+          (await sql("select id from fam_nodes where name='Td' and father_id='r'")).length,
+          3
+        );
+        assert.equal((await dump()).length, before.length + 2);
+      }
+    );
+    await t.test(
+      'import exempts بنت, warns on same-file and existing matches and still rejects duplicate IDs',
+      async () => {
+        const girls = ['g3', 'g4'].map((id) => ({ ...node(id, 'r'), name: 'بنت' }));
+        assert.deepEqual(await load(girls, false), { outcome: 'ok', inserted: 2 });
+        assert.equal((await load([girls[0], girls[0]], false, ['g3'])).outcome, 'duplicate');
+        const rows = [
+          { ...node('x1', 'r'), name: 'Twin' },
+          { ...node('x2', 'r'), name: 'Twin', branch: 'other' },
+          { ...node('x3', 'r'), name: 'Td', branch: 'other' },
+        ];
+        const before = await dump();
+        const expected = { outcome: 'confirm_names', matches: ['x1', 'x2', 'x3'], inserted: 0 };
+        assert.deepEqual(await load(rows, false), expected);
+        assert.deepEqual(await load(rows, false, ['x1']), expected);
+        assert.deepEqual(await dump(), before);
+        assert.deepEqual(await load(rows, false, expected.matches), { outcome: 'ok', inserted: 3 });
+        assert.deepEqual(await load(rows, false), { outcome: 'ok', inserted: 0 });
+      }
+    );
+    await t.test(
+      'moderation keeps name matches pending for admin and allows بنت without confirmation',
+      async () => {
+        await as('admin');
+        await sql("update tree_supervisors set can_edit=true where username='editor'");
+        for (const [id, name] of [
+          ['newTwin', 'Twin'],
+          ['g5', 'بنت'],
+        ]) {
+          await as('editor');
+          await sql("select tree_submit('add',$1,$2)", [
+            JSON.stringify({ id, name, fatherId: 'r' }),
+            id,
+          ]);
+          await as('reviewer');
+          const { req_id } = await one('select req_id from fam_requests where target_id=$1', [id]);
+          const approve = (confirmed = false) =>
+            sql("select tree_review($1,'approved',$2)", [req_id, confirmed]);
+          if (name === 'Twin') {
+            await assert.rejects(approve(true), { code: 'PT403' });
+            await as('admin');
+            await assert.rejects(approve(), { code: 'PT409' });
+            assert.equal(
+              (await one('select status from fam_requests where req_id=$1', [req_id])).status,
+              'pending'
+            );
+            await approve(true);
+          } else await approve();
+          assert.equal(
+            (await one('select status from fam_requests where req_id=$1', [req_id])).status,
+            'approved'
+          );
+        }
       }
     );
     await t.test('large import rolls back after staging and inserting over 1000 rows', async () => {

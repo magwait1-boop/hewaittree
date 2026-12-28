@@ -282,3 +282,26 @@ test('lineage and descendant navigation terminate without double-counting in a c
   assert.equal(api.getTotalDescendants('a', api.buildChildrenMap(nodes)), 1);
   assert.equal(api.getLineage('a', api.buildPersonMap(nodes)), 'B ← A');
 });
+
+test('four main branches follow IDs even with empty or misleading legacy labels', () => {
+  const api = loadTs(path.join(__dirname, '../src/lib/familyData.ts'));
+  const root = { ...person('root', 'T'), branch: 'legacy' };
+  const sons = ['A', 'B', 'C', 'D'].map(id => ({ ...person(id, id), fatherId: 'root' }));
+  const descendants = [
+    { ...person('child', 'بنت'), fatherId: 'A', branch: 'D' },
+    { ...person('other', 'بنت'), fatherId: 'A' },
+    { ...person('leaf', 'T'), fatherId: 'child', branch: 'other' },
+  ];
+  const people = [root, ...sons, ...descendants];
+  const before = JSON.stringify(people);
+  const map = api.buildPersonMap(people);
+  assert.deepEqual(api.mainBranches(people).map(p=>p.id), ['A','B','C','D']);
+  assert.equal(api.mainBranchOf(root.id, map), undefined);
+  for (const son of sons) assert.equal(api.mainBranchOf(son.id,map),son);
+  for (const child of descendants) assert.equal(api.mainBranchOf(child.id,map),sons[0]);
+  assert.equal(JSON.stringify(people),before);
+  map.set('child', {...descendants[0],fatherId:'leaf'});
+  assert.equal(api.mainBranchOf('leaf',map),undefined);
+  map.delete('child');
+  assert.equal(api.mainBranchOf('leaf',map),undefined);
+});

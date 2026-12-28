@@ -81,7 +81,13 @@ export default function ModerationClient() {
     if (!canReview) return false;
     const req = pendingRequests.find(r => r.reqId === reqId);
     if (!req) return false;
-    if (!await updateRequestStatus(reqId,'approved')) {
+    const result = await updateRequestStatus(reqId, 'approved');
+    if (result === 'cancelled') { setConfirmAction(null); return false; }
+    if (result === 'admin_required') {
+      showToast('تطابق الاسم والأب مع سجل آخر. يحتاج هذا الطلب إلى تأكيد المدير.', 'error');
+      return false;
+    }
+    if (result !== true) {
       showToast('تعذر اعتماد الطلب، راجع الصلاحية وحداثة الطلب', 'error'); return false;
     }
     await loadData();
@@ -98,7 +104,7 @@ export default function ModerationClient() {
 
   const handleReject = async (reqId: string) => {
     if (!canReview) return;
-    if (!await updateRequestStatus(reqId, 'rejected')) {
+    if ((await updateRequestStatus(reqId, 'rejected')) !== true) {
       showToast('تعذر رفض الطلب، حاول مرة أخرى', 'error');
       return;
     }
@@ -324,7 +330,7 @@ export default function ModerationClient() {
                             {[
                               { label: 'الاسم', value: targetName },
                               { label: 'الجنس', value: req.data?.gender || '—' },
-                              { label: 'الفرع', value: req.data?.branch || '—' },
+                              { label: 'التسمية المسجلة', value: req.data?.branch || '—' },
                               { label: 'الأب', value: fatherName || req.data?.fatherId || '—' },
                               { label: 'تاريخ الميلاد', value: req.data?.birthDate || '—' },
                               { label: 'تاريخ الوفاة', value: req.data?.deathDate || '—' },

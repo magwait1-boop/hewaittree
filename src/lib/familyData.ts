@@ -141,6 +141,25 @@ export const BRANCH_COLORS: Record<string, string> = {
   'موسى': '#14b8a6',
 };
 
+// Main branches are the direct children of the sole root. The legacy
+// branch label is independent metadata and is never rewritten by this lookup.
+export function mainBranches(persons: Person[]): Person[] {
+  const roots = persons.filter(p => !p.fatherId);
+  return roots.length === 1 ? persons.filter(p => p.fatherId === roots[0].id) : [];
+}
+
+export function mainBranchOf(id: string, people: Map<string, Person>): Person | undefined {
+  const seen = new Set<string>();
+  let current = people.get(id);
+  while (current?.fatherId && !seen.has(current.id)) {
+    seen.add(current.id);
+    const parent = people.get(current.fatherId);
+    if (parent && !parent.fatherId) return current;
+    current = parent;
+  }
+  return undefined;
+}
+
 export function buildChildrenMap(persons: Person[]): Map<string, string[]> {
   const map = new Map<string, string[]>();
   for (const p of persons) {

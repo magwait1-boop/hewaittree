@@ -10,7 +10,7 @@ interface Props {
   persons: Person[];
   currentUser: CurrentUser | null;
   personMap: Map<string, Person>;
-  onSave: (data: Person) => void;
+  onSave: (data: Person) => Promise<void> | void;
   onClose: () => void;
 }
 
@@ -55,8 +55,8 @@ export default function NodeModal({ editing, parentId, persons, currentUser, per
     }
   }, [editing, parentId, reset, personMap]);
 
-  const onSubmit = (data: Person) => {
-    const id = data.id || `p_${Date.now()}`;
+  const onSubmit = async (data: Person) => {
+    const id = editing?.id ?? `p_${crypto.randomUUID()}`;
     const cleaned: Person = {
       ...data,
       id,
@@ -73,7 +73,7 @@ export default function NodeModal({ editing, parentId, persons, currentUser, per
       cardBorderWidth: data.cardBorderWidth ? Number(data.cardBorderWidth) : undefined,
       cardBorderRadius: data.cardBorderRadius !== undefined && data.cardBorderRadius !== null && String(data.cardBorderRadius) !== '' ? Number(data.cardBorderRadius) : undefined,
     };
-    onSave(cleaned);
+    await onSave(cleaned);
   };
 
   const isAdmin = currentUser?.role === 'admin';
@@ -130,7 +130,7 @@ export default function NodeModal({ editing, parentId, persons, currentUser, per
               </select>
             </div>
             <div>
-              <label className="settings-label">الفرع / الفخذ</label>
+              <label className="settings-label">التسمية المسجلة / الفخذ</label>
               <input type="text" className="custom-input" placeholder="مثال: احمد1" {...register('branch')} />
             </div>
           </div>

@@ -1,7 +1,7 @@
 'use client';
 import React, { useMemo, useRef } from 'react';
 import type { CurrentUser } from './FamilyTreeClient';
-import type { Person } from '@/lib/familyData';
+import { mainBranches, type Person } from '@/lib/familyData';
 import { getPermissions } from '@/lib/familyPermissions';
 
 interface Props {
@@ -33,7 +33,7 @@ export default function TreeToolbar({
 
   const totalPersons = persons.length;
   const totalBranches = useMemo(
-    () => new Set(persons.map(p => p.branch?.trim()).filter(Boolean)).size,
+    () => mainBranches(persons).length,
     [persons]
   );
 
@@ -150,7 +150,7 @@ export default function TreeToolbar({
           <div className="hidden xl:block">
             <span className="stat-pill whitespace-nowrap">
               <span className="inline-block h-2 w-2 rounded-full bg-warning" />
-              {totalBranches.toLocaleString('ar-EG')} فرع
+              {totalBranches.toLocaleString('ar-EG')} فروع رئيسية
             </span>
           </div>
           </>}
