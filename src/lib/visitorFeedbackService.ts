@@ -91,6 +91,7 @@ export async function fetchVisitorFeedback(
   const { data, error } = await createClient('inbox')
     .from('visitor_feedback')
     .select(FEEDBACK_FIELDS)
+    .eq('editorial',false)
     .order('created_at', { ascending: false })
     .order('id', { ascending: false })
     .range(start, start + FEEDBACK_PAGE_SIZE);

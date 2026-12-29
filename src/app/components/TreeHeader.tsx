@@ -1,5 +1,5 @@
 'use client';
-import { UserRound, Printer, ShieldCheck, Mail, Menu, X } from 'lucide-react';
+import { LayoutDashboard, UserRound, Printer, ShieldCheck, Mail, Menu, X } from 'lucide-react';
 import { useState } from 'react';
 import Link from 'next/link';
 import AppLogo from '@/components/ui/AppLogo';
@@ -7,6 +7,7 @@ import ThemeToggle from './ThemeToggle';
 import type { CurrentUser } from './FamilyTreeClient';
 
 interface Props {
+  profile: import('@/lib/siteProfile').Profile;
   tree: boolean;
   currentUser: CurrentUser | null;
   totalPersons?: number;
@@ -17,7 +18,7 @@ interface Props {
 }
 
 export default function TreeHeader({
-  tree,
+  profile,tree,
   currentUser,
   totalPersons,
   onLoginClick,
@@ -35,7 +36,7 @@ export default function TreeHeader({
     >
       <div className="mast-content">
         <a className="family-mark" href="#home" onClick={() => toggle(false)}>
-          <AppLogo size={54} />
+          <AppLogo src={profile.logo||undefined} size={54} />
           <span>
             عائلة آل حويت
             <small>
@@ -57,7 +58,7 @@ export default function TreeHeader({
             شجرة العائلة
           </a>
           <a href="#branches">فروع العائلة</a>
-          <a href="#journal">ذاكرة العائلة</a>
+          {profile.hidden.length<6 && <a href="#journal">ذاكرة العائلة</a>}
           <Link href="/about" prefetch={false}>
             عن العائلة
           </Link>
@@ -78,7 +79,8 @@ export default function TreeHeader({
           <ThemeToggle />
           {currentUser ? (
             <>
-              <Link href="/moderation-screen" aria-label="المراجعة" title={currentUser.username}>
+              <Link href="/admin" aria-label="لوحة الإدارة" title="لوحة الإدارة"><LayoutDashboard size={20}/></Link>
+              <Link className="legacy-review" href="/moderation-screen"  aria-label="المراجعة" title={currentUser.username}>
                 <ShieldCheck size={20} />
               </Link>
               {currentUser.role === 'admin' && (

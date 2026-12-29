@@ -82,3 +82,31 @@ test('loading and error present different recovery states without invented total
   assert.doesNotMatch(page(false), /<strong>/);
   assert.match(page(true), /إعادة المحاولة/);
 });
+
+const office = loadTs('src/lib/office.ts', { './arabicSearch': { buildNameIndex } });
+const founders = ['حويت', 'أحمد', 'موسى', 'العزب', 'حسين', 'QA', 'بنت'].map((name, i) => ({
+  name,
+  id: String(i),
+  fatherId: ['', '0', '0', '0', '0', '1', '5'][i],
+}));
+test('office previews descendants without altering records', () => {
+  const change = office.previewChange(founders, { ...founders[5], fatherId: '2' }, true);
+  assert.equal(change.moved, 2);
+  assert.equal(change.descendants, 1);
+  assert.equal(founders[5].fatherId, '1');
+  assert.equal(office.previewChange(founders, { ...founders[6], id: '7' }, false).duplicate, false);
+  assert.equal(office.previewChange(founders, { ...founders[5], id: '7' }, false).duplicate, true);
+});
+test('office rejects invalid parent, cycles, extra founders and ID reuse', () => {
+  for (const fatherId of ['0', '6', 'missing', ''])
+    assert.throws(() => office.previewChange(founders, { ...founders[5], fatherId }, true));
+  assert.throws(() => office.previewChange(founders, founders[5], false));
+});
+test('snapshot digest checks count and coordinates', async () => {
+  const rows = [{ ...founders[0], manualX: 123 }];
+  const pack = { format: 'hewait-tree-v1', count: 1, rows, sha256: await office.digest(rows) };
+  assert.deepEqual(await office.verifyFile(JSON.stringify(pack)), rows);
+  await assert.rejects(office.verifyFile(JSON.stringify({ ...pack, count: 2 })));
+  rows[0].manualX = 10;
+  await assert.rejects(office.verifyFile(JSON.stringify(pack)));
+});

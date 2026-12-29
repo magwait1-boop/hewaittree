@@ -1,3 +1,4 @@
+import {measure} from '@/lib/siteProfile';
 import { createPortal } from 'react-dom';
 import { useState } from 'react';
 import { Share2, Copy, MessageCircle, ExternalLink } from 'lucide-react';
@@ -21,7 +22,7 @@ export default function ShareLinks({
   );
   async function copy() {
     try {
-      await navigator.clipboard.writeText(links.url);
+      await navigator.clipboard.writeText(links.url); measure('share');
       toast.success('تم نسخ الرابط');
     } catch {
       window.prompt('انسخ الرابط', links.url);
@@ -44,11 +45,11 @@ export default function ShareLinks({
           <FeedbackDialog title={label} onClose={() => setOpen(false)}>
             <div className="share-panel">
               <p>تحمل المعاينة شعار العائلة فقط. يفتح الرابط موضع البطاقة في الشجرة لمن يتلقّاه.</p>
-              <a href={links.whatsapp} target="_blank" rel="noopener noreferrer">
+              <a onClick={()=>measure('share')} href={links.whatsapp} target="_blank" rel="noopener noreferrer">
                 <MessageCircle />
                 واتساب
               </a>
-              <a href={links.facebook} target="_blank" rel="noopener noreferrer">
+              <a onClick={()=>measure('share')} href={links.facebook} target="_blank" rel="noopener noreferrer">
                 <ExternalLink />
                 فيسبوك
               </a>
@@ -59,7 +60,7 @@ export default function ShareLinks({
               {typeof navigator.share === 'function' && (
                 <button
                   onClick={() =>
-                    navigator.share({ title: 'شجرة عائلة آل حويت', url: links.url }).catch((e) => {
+                    navigator.share({ title: 'شجرة عائلة آل حويت', url: links.url }).then(()=>measure('share')).catch((e) => {
                       if (e.name !== 'AbortError') void copy();
                     })
                   }

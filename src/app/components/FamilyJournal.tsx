@@ -70,8 +70,9 @@ function Entry({ post }: { post: Post }) {
   );
 }
 
-export default function FamilyJournal({ onAdd }: { onAdd: (kind: Kind) => void }) {
-  const [section, setSection] = useState<Section>('history');
+export default function FamilyJournal({ onAdd,hidden }: { hidden:string[];onAdd: (kind: Kind) => void }) {
+  const visible=(Object.keys(sections) as Section[]).filter(key=>!hidden.includes(key));
+  const [section, setSection] = useState<Section>(visible.includes('history')?'history':visible[0]||'history');
   const [posts, setPosts] = useState<Post[]>([]);
   const [state, setState] = useState<'idle' | 'loading' | 'failed' | 'ready'>('idle');
   const [page, setPage] = useState(0);
@@ -120,12 +121,13 @@ export default function FamilyJournal({ onAdd }: { onAdd: (kind: Kind) => void }
       observer?.disconnect();
     };
   }, [section, page, refresh]);
+  if(!visible.length)return null;
   const [kind, action] = invite[section];
   return (
     <section id="journal" className="welcome-block journal">
       <h2>ذاكرة العائلة</h2>
       <div className="journal-nav" aria-label="أقسام ذاكرة العائلة">
-        {(Object.keys(sections) as Section[]).map((key) => {
+        {visible.map((key) => {
           const Icon = icons[key];
           return (
             <button

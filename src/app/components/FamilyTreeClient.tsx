@@ -1,6 +1,7 @@
 'use client';
 import ShareLinks from './ShareLinks';
 import { branchHash,readBranch,type Kind } from '@/lib/familyContent';
+import {defaults,readProfile,measure} from '@/lib/siteProfile';
 import Welcome from './Welcome';
 import { readPersonHash, personHash } from '@/lib/heritage';
 import React, { Component, type ErrorInfo, type ReactNode, useState, useEffect, useCallback, useRef, useMemo } from 'react';
@@ -457,6 +458,10 @@ export default function FamilyTreeClient({ initialTree = false }: { initialTree?
 
   const handleSavePerson = useCallback(async (data: Person) => {
     if (!permissions.can_edit) return;
+    try {
+      const {confirmLineage}=await import('@/lib/office');
+      if (!confirmLineage(persons,data,!!editingPerson,'متابعة الحفظ أو إرسال الطلب؟')) return;
+    } catch {toast.error('راجع معرّف الشخص واتصال الأب بالجد الأكبر والفروع الأربعة');return}
     if (currentUser?.role === 'admin') {
       const saved = await writePerson(editingPerson ? 'edit' : 'add', data.id, data);
       if (saved === 'cancelled') return;
@@ -483,7 +488,7 @@ export default function FamilyTreeClient({ initialTree = false }: { initialTree?
     }
     setShowNodeModal(false);
     setEditingPerson(null);
-  }, [currentUser, permissions.can_edit, editingPerson]);
+  }, [currentUser, permissions.can_edit, editingPerson, persons]);
 
   const handleDeletePerson = useCallback(async (id: string) => {
     if (!permissions.can_delete) return;
@@ -729,6 +734,13 @@ export default function FamilyTreeClient({ initialTree = false }: { initialTree?
     setShowFeedbackModal(true);
   };
   const contribute = () => openContribution('other');
+  const [profile,setProfile]=useState(defaults);
+  useEffect(()=>{void readProfile().then(setProfile).catch(()=>{});measure('visit')},[]);
+  useEffect(()=>{
+    if(!searchQuery.trim() || isLoadingData || loadFailed || !resultsOpen)return;
+    const id=setTimeout(()=>{measure('search');if(!searchMatches.length)measure('empty')},700);
+    return ()=>clearTimeout(id);
+  },[searchQuery,isLoadingData,loadFailed,resultsOpen,searchMatches]);
   const results = resultsOpen && !isLoadingData && persons.length > 0 && (
     <SearchResults
       key={JSON.stringify([searchQuery, branch, generation])}
@@ -786,7 +798,7 @@ export default function FamilyTreeClient({ initialTree = false }: { initialTree?
         </div>
       )}
       {/* Top Header */}
-      <TreeHeader tree={tree}
+      <TreeHeader profile={profile} tree={tree}
         currentUser={currentUser}
         totalPersons={isLoadingData || !persons.length ? undefined : persons.length}
 
@@ -797,9 +809,9 @@ export default function FamilyTreeClient({ initialTree = false }: { initialTree?
       />
 
       {/* Toolbar */}
-      {!tree && <Welcome branchColor={getGenerationOverride(settings,2)?.color} people={persons} index={nameIndex} failed={loadFailed || (!isLoadingData && !persons.length)} query={searchQuery}
+      {!tree && <Welcome profile={profile} branchColor={getGenerationOverride(settings,2)?.color} people={persons} index={nameIndex} failed={loadFailed || (!isLoadingData && !persons.length)} query={searchQuery}
         shareBranch={id=><ShareLinks hash={branchHash(id)} label="مشاركة الفرع"/>}
-        journal={<FamilyJournal onAdd={openContribution}/>}
+        journal={<FamilyJournal key={profile.hidden.join()} hidden={profile.hidden} onAdd={openContribution}/>}
         search={handleSearch} results={results} contribute={contribute}
         explore={id=>{enterTree();handleSearch('');handleNodeClick(id)}}/>}
       {tree && <TreeToolbar

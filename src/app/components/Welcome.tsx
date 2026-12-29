@@ -15,6 +15,7 @@ import type { NameSearchIndex } from '@/lib/arabicSearch';
 import { directoryStats } from '@/lib/heritage';
 
 type Props = {
+  profile?: import('@/lib/siteProfile').Profile;
   people: Person[];
   shareBranch?: (id:string)=>ReactNode;
   journal?: ReactNode;
@@ -35,7 +36,7 @@ const steps = [
 ] as const;
 
 export default function Welcome({
-  people, shareBranch, journal,
+  profile,people, shareBranch, journal,
   branchColor,
   index,
   failed,
@@ -62,11 +63,11 @@ export default function Welcome({
             <Sprout size={22} /> اعرف أصلك وصِل رحمك
           </div>
           <h1>
-            أهلًا بك في شجرة عائلة
+            {profile?.heading || <>أهلًا بك في شجرة عائلة
             <br />
-            <span>آل حويت بكفر هلال</span>
+            <span>آل حويت بكفر هلال</span></>}
           </h1>
-          <p>اكتشف جذورك، وتعرّف على أقاربك، وساهم في توثيق نسب العائلة.</p>
+          <p>{profile?.intro || 'اكتشف جذورك، وتعرّف على أقاربك، وساهم في توثيق نسب العائلة.'}</p>
           <div className="finder">
             <form
               role="search"
@@ -185,7 +186,10 @@ export default function Welcome({
         </div>
       </section>
 
-      <footer>
+      <footer style={{flexWrap:'wrap',gap:16}}>
+        {profile?.contact && <span>{profile.contact}</span>}
+        {profile?.facebook && <a href={profile.facebook} rel="noreferrer" target="_blank">فيسبوك</a>}
+        {profile?.whatsapp && <a href={profile.whatsapp} rel="noreferrer" target="_blank">واتساب</a>}
         شجرة عائلة آل حويت · كفر هلال <a href="#home">العودة للأعلى ↑</a>
       </footer>
     </main>

@@ -22,11 +22,12 @@ export const PERMISSION_OPTIONS: { key: PermissionKey; label: string }[] = [
 ];
 
 export type CurrentUser =
-  | { username: string; role: 'admin' }
+  | { username: string; role: 'admin'; content?: boolean }
   | ({
       username: string;
       role: 'supervisor';
       supervisorId: string | number;
+      content?: boolean;
     } & SupervisorPermissions);
 
 export function getPermissions(user: CurrentUser | null): SupervisorPermissions {

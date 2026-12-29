@@ -81,6 +81,16 @@ export default function ModerationClient() {
     if (!canReview) return false;
     const req = pendingRequests.find(r => r.reqId === reqId);
     if (!req) return false;
+    if (req.type==='delete') {
+      if(!confirm('هل تؤكد حذف السجل المحدد يدويًا؟ '+req.targetId))return false;
+    } else {
+      const {confirmLineage}=await import('@/lib/office');
+      const latest=await fetchAllPersons();
+      try{
+        if(!latest||!req.data)throw Error();
+        if(!confirmLineage(latest,req.data,req.type==='edit','اعتماد هذا الطلب؟'))return false;
+      }catch{showToast('تعذّرت معاينة النسب. تحقق من السجل والأب والفروع قبل الاعتماد','error');return false}
+    }
     const result = await updateRequestStatus(reqId, 'approved');
     if (result === 'cancelled') { setConfirmAction(null); return false; }
     if (result === 'admin_required') {

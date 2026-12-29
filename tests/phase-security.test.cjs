@@ -64,6 +64,32 @@ test('isolated PostgreSQL security and data integrity', async (t) => {
         role === 'designer',
       ]);
     await as('admin');
+    await t.test('restore founding snapshot and reject changes to founders', async () => {
+      await db.exec('begin');
+      try {
+        const snapshot = ['حويت', 'أحمد', 'موسى', 'العزب', 'حسين'].map((name, i) => ({
+          ...node('x' + i, i ? 'x0' : ''),
+          name,
+          manual_x: i + 17,
+          card_bg_color: '#336699',
+        }));
+        assert.equal((await load(snapshot)).outcome, 'ok');
+        const before = await dump();
+        assert.equal(before.length, 5);
+        assert.equal(Number(before[2].manual_x), 19);
+        assert.equal(before[2].card_bg_color, '#336699');
+        await db.exec('savepoint before_change');
+        await assert.rejects(
+          sql("select tree_write('edit',$1,'x1',true)", [
+            JSON.stringify({ id: 'x1', name: 'أحمد', fatherId: 'x2' }),
+          ])
+        );
+        await db.exec('rollback to before_change');
+        assert.deepEqual(await dump(), before);
+      } finally {
+        await db.exec('rollback');
+      }
+    });
     const root = { ...node('r'), notes: 'private', birth_date: 'private', mother_name: 'private' };
     const child = node('c', 'r');
     assert.deepEqual(await load([root, child]), { outcome: 'ok', inserted: 2 });
@@ -334,63 +360,174 @@ test('isolated PostgreSQL security and data integrity', async (t) => {
       for (let i = 1; i < 5; i++) await submit(i);
       await assert.rejects(submit(5), { code: 'PT429' });
     });
-    await t.test('family submissions without phone stay private and retain throttling', async () => {
-      await as('owner');
-      await sql('insert into feedback_admins(user_id) values($1)',[uid('admin')]);
-      await as('admin');
-      assert.equal((await load([node('sa','r'),node('sb','r'),node('sd','sa')],false)).inserted,3);
+    await t.test(
+      'family submissions without phone stay private and retain throttling',
+      async () => {
+        await as('owner');
+        await sql('insert into feedback_admins(user_id) values($1)', [uid('admin')]);
+        await as('admin');
+        assert.equal(
+          (await load([node('sa', 'r'), node('sb', 'r'), node('sd', 'sa')], false)).inserted,
+          3
+        );
+        await as('guest');
+        const send = (person, branch) =>
+          sql(
+            "insert into visitor_feedback(name,message,kind,person_id,branch_id) values('QA name','private body','correction',$1,$2)",
+            [person, branch]
+          );
+        for (const pair of [
+          ['missing', 'sa'],
+          ['sd', 'sb'],
+          ['sd', 'sd'],
+        ])
+          await assert.rejects(send(...pair), { code: '23514' });
+        await assert.rejects(
+          sql(
+            "insert into visitor_feedback(name,message,kind,photo) values('QA','test image','memory','javascript:bad')"
+          ),
+          { code: '23514' }
+        );
+        await send('sd', 'sa');
+        await assert.rejects(send('sd', 'sa'), { code: 'PT429' });
+        await assert.rejects(
+          sql("insert into visitor_feedback(name,message,approved_at) values('QA','bypass',now())"),
+          { code: '42501' }
+        );
+        assert.deepEqual(await sql('select * from family_content'), []);
+      }
+    );
+    await t.test(
+      'only allowlisted editors publish reviewed copy, withdraw or hide when redacted',
+      async () => {
+        await as('owner');
+        const { id, phone } = await one(
+          "select id,phone from visitor_feedback where person_id='sd'"
+        );
+        assert.equal(phone, null);
+        const review = (allow, remove = false, title = 'Public title') =>
+          sql("select review_family_content($1,'history',$2,'Public text',null,$3,$4)", [
+            id,
+            title,
+            allow,
+            remove,
+          ]);
+        await as('other');
+        await assert.rejects(review(true), { code: '42501' });
+        await as('admin');
+        await assert.rejects(review(false), { code: '23514' });
+        await assert.rejects(review(true, false, '00000000'), { code: '23514' });
+        await review(true);
+        await as('guest');
+        const post = await one('select * from family_content');
+        assert.equal(post.story, 'Public text');
+        assert.equal(post.branch_id, 'sa');
+        for (const k of ['name', 'phone', 'message', 'photo', 'approved_by'])
+          assert.ok(!(k in post));
+        await as('owner');
+        await sql("insert into tree_redactions values('sd')");
+        assert.deepEqual(await sql('select * from family_content'), []);
+        await sql("delete from tree_redactions where person_id='sd'");
+        await as('admin');
+        await review(false, true);
+        assert.deepEqual(await sql('select * from family_content'), []);
+      }
+    );
+    await t.test(
+      'only the approved image derivative is visible, never the private attachment',
+      async () => {
+        const raw = 'data:image/jpeg;base64,/9j' + 'A'.repeat(32);
+        const clean = 'data:image/jpeg;base64,/9j' + 'B'.repeat(32);
+        await as('guest');
+        await sql(
+          "insert into visitor_feedback(name,message,kind,photo) values('QA','private image','memory',$1)",
+          [raw]
+        );
+        assert.deepEqual(await sql('select * from family_content'), []);
+        await as('admin');
+        const { id } = await one("select id from visitor_feedback where message='private image'");
+        const review = (image) =>
+          sql("select review_family_content($1,'memories','Image','Test title',$2,true,false)", [
+            id,
+            image,
+          ]);
+        await review(null);
+        assert.equal((await one('select image from family_content')).image, null);
+        await assert.rejects(review('https://invalid.test'), { code: '23514' });
+        await review(clean);
+        await as('guest');
+        const post = await one('select * from family_content');
+        assert.equal(post.image, clean);
+        assert.equal(post.show_photo, true);
+        assert.ok(!JSON.stringify(post).includes(raw));
+        await assert.rejects(sql("update family_content set story='updated'"), { code: '42501' });
+      }
+    );
+    await t.test('office roles, audit and counters reject unauthorized writes', async () => {
       await as('guest');
-      const send=(person,branch)=>sql("insert into visitor_feedback(name,message,kind,person_id,branch_id) values('QA name','private body','correction',$1,$2)",[person,branch]);
-      for(const pair of [['missing','sa'],['sd','sb'],['sd','sd']]) await assert.rejects(send(...pair),{code:'23514'});
-      await assert.rejects(sql("insert into visitor_feedback(name,message,kind,photo) values('QA','test image','memory','javascript:bad')"),{code:'23514'});
-      await send('sd','sa');
-      await assert.rejects(send('sd','sa'),{code:'PT429'});
-      await assert.rejects(sql("insert into visitor_feedback(name,message,approved_at) values('QA','bypass',now())"),{code:'42501'});
-      assert.deepEqual(await sql('select * from family_content'),[]);
-    });
-    await t.test('only allowlisted editors publish reviewed copy, withdraw or hide when redacted', async()=>{
-      await as('owner');
-      const {id,phone}=await one("select id,phone from visitor_feedback where person_id='sd'");
-      assert.equal(phone,null);
-      const review=(allow,remove=false,title='Public title')=>sql("select review_family_content($1,'history',$2,'Public text',null,$3,$4)",[id,title,allow,remove]);
+      await sql("select count_event('visit')");
+      await assert.rejects(sql("select count_event('sensitive')"));
+      await assert.rejects(sql('select office_stats()'), { code: '42501' });
+      await assert.rejects(sql('select * from office_log'), { code: '42501' });
       await as('other');
-      await assert.rejects(review(true),{code:'42501'});
+      await assert.rejects(sql('select office_stats()'), { code: '42501' });
+      await assert.rejects(sql('select content_access($1,true)', [uid('other')]), {
+        code: '42501',
+      });
       await as('admin');
-      await assert.rejects(review(false),{code:'23514'});
-      await assert.rejects(review(true,false,'00000000'),{code:'23514'});
-      await review(true);
-      await as('guest');
-      const post=await one('select * from family_content');
-      assert.equal(post.story,'Public text');
-      assert.equal(post.branch_id,'sa');
-      for(const k of ['name','phone','message','photo','approved_by'])assert.ok(!(k in post));
-      await as('owner');
-      await sql("insert into tree_redactions values('sd')");
-      assert.deepEqual(await sql('select * from family_content'),[]);
-      await sql("delete from tree_redactions where person_id='sd'");
-      await as('admin');
-      await review(false,true);
-      assert.deepEqual(await sql('select * from family_content'),[]);
+      await sql('select content_access($1,true)', [uid('other')]);
+      await sql("update site_profile set heading='QA'");
+      await assert.rejects(sql("update site_profile set facebook='javascript:bad'"));
+      assert.equal((await one('select office_stats() s')).s.metrics.visit, 1);
+      await assert.rejects(sql('delete from office_log'), { code: '42501' });
+      await as('other');
+      assert.equal((await one('select tree_identity() u')).u.content, true);
+      assert.deepEqual(await sql("update site_profile set heading='bad' returning *"), []);
+      assert.deepEqual(await sql('select * from office_log'), []);
+      await assert.rejects(sql("select tree_write('edit','{}','r',false)"), { code: '42501' });
     });
-    await t.test('only the approved image derivative is visible, never the private attachment',async()=>{
-      const raw='data:image/jpeg;base64,/9j'+ 'A'.repeat(32);
-      const clean='data:image/jpeg;base64,/9j'+ 'B'.repeat(32);
+    await t.test('draft, edit, publish, hide, withdraw and revoke', async () => {
+      const save = (id, title) =>
+        one("select save_article($1,'history',$2,'QA body',null,null,null) id", [id, title]);
+      const id = (await save(null, 'Draft')).id;
+      await save(id, 'Edited');
+      assert.equal((await sql('select * from family_content where id=$1', [id])).length, 0);
+      await sql("select review_family_content($1,'history','Edited','QA body',null,true,false)", [
+        id,
+      ]);
+      await assert.rejects(save(id, 'Overwrite'));
       await as('guest');
-      await sql("insert into visitor_feedback(name,message,kind,photo) values('QA','private image','memory',$1)",[raw]);
-      assert.deepEqual(await sql('select * from family_content'),[]);
+      assert.equal(
+        (await one('select headline from family_content where id=$1', [id])).headline,
+        'Edited'
+      );
       await as('admin');
-      const {id}=await one("select id from visitor_feedback where message='private image'");
-      const review=(image)=>sql("select review_family_content($1,'memories','Image','Test title',$2,true,false)",[id,image]);
-      await review(null);
-      assert.equal((await one('select image from family_content')).image,null);
-      await assert.rejects(review('https://invalid.test'),{code:'23514'});
-      await review(clean);
+      await sql("update site_profile set hidden='{history}'");
+      assert.equal((await sql('select * from family_content where id=$1', [id])).length, 0);
+      await sql('select review_family_content($1,null,null,null,null,false,true)', [id]);
+      await sql('select content_access($1,false)', [uid('other')]);
+      const entries = await sql('select * from office_log where target=$1', [id]);
+      assert.ok(entries.length >= 4 && !JSON.stringify(entries).includes('QA body'));
+      await as('other');
+      await assert.rejects(save(null, 'denied'), { code: '42501' });
+    });
+    await t.test('one recorded decision per submission and no mutation of genealogy', async () => {
       await as('guest');
-      const post=await one('select * from family_content');
-      assert.equal(post.image,clean);
-      assert.equal(post.show_photo,true);
-      assert.ok(!JSON.stringify(post).includes(raw));
-      await assert.rejects(sql("update family_content set story='updated'"),{code:'42501'});
+      await sql("insert into visitor_feedback(name,message) values('QA','office test')");
+      await as('admin');
+      const id = (await one("select id from visitor_feedback where message='office test'")).id;
+      const decide = (state, why) =>
+        sql("select decide_feedback($1,$2,$3,'sd','sa')", [id, state, why]);
+      assert.ok((await one('select office_stats() s')).s.metrics.contributions>=1);
+      const prior = await dump();
+      await assert.rejects(decide('approved', ''));
+      await decide('approved', 'checked');
+      await assert.rejects(decide('rejected', 'repeat'));
+      assert.equal(
+        (await one('select person_id from visitor_feedback where id=$1', [id])).person_id,
+        'sd'
+      );
+      assert.deepEqual(await dump(), prior);
     });
   } finally {
     await db.close();

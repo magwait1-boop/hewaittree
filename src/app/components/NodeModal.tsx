@@ -4,7 +4,7 @@ import { useForm } from 'react-hook-form';
 import type { Person } from '@/lib/familyData';
 import type { CurrentUser } from './FamilyTreeClient';
 
-interface Props {
+interface Props { lineageOnly?:boolean;
   editing: Person | null;
   parentId: string;
   persons: Person[];
@@ -14,7 +14,7 @@ interface Props {
   onClose: () => void;
 }
 
-export default function NodeModal({ editing, parentId, persons, currentUser, personMap, onSave, onClose }: Props) {
+export default function NodeModal({ lineageOnly, editing, parentId, persons, currentUser, personMap, onSave, onClose }: Props) {
   const isEdit = !!editing?.id;
   const { register, handleSubmit, reset, watch, setValue, formState: { errors, isSubmitting } } = useForm<Person>();
 
@@ -33,7 +33,7 @@ export default function NodeModal({ editing, parentId, persons, currentUser, per
         id: '',
         name: '',
         gender: 'ذكر',
-        branch: parent?.branch || '',
+        branch: '',
         fatherId: parentId || '',
         birthDate: '',
         deathDate: '',
@@ -131,16 +131,16 @@ export default function NodeModal({ editing, parentId, persons, currentUser, per
             </div>
             <div>
               <label className="settings-label">التسمية المسجلة / الفخذ</label>
-              <input type="text" className="custom-input" placeholder="مثال: احمد1" {...register('branch')} />
+              <input type="text" className="custom-input" disabled={lineageOnly} placeholder="مثال: احمد1" {...register('branch')} />
             </div>
           </div>
 
           <div>
             <label className="settings-label">الأب</label>
             <select className="custom-select" {...register('fatherId')}>
-              <option value="">-- بدون أب (أصل جديد) --</option>
+              <option value="">اختر الأب من الشجرة</option>
               {persons.map(p => (
-                <option key={`father-opt-${p.id}`} value={p.id}>{p.name}</option>
+                <option key={`father-opt-${p.id}`} value={p.id}>{p.name} · {p.id}</option>
               ))}
             </select>
           </div>

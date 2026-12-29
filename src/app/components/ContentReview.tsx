@@ -4,10 +4,10 @@ import { createClient } from '@/lib/supabase/client';
 import type { VisitorFeedback } from '@/lib/visitorFeedbackService';
 
 export default function ContentReview({
-  message,
+  scope="inbox",message,
   onChange,
 }: {
-  message: VisitorFeedback;
+  scope?:'tree'|'inbox';message: VisitorFeedback;
   onChange: () => void;
 }) {
   const [title, setTitle] = useState(message.headline || '');
@@ -38,7 +38,7 @@ export default function ContentReview({
           new Blob([Uint8Array.from(raw, (c) => c.charCodeAt(0))], { type: 'image/jpeg' })
         );
       }
-      const result = await createClient('inbox').rpc('review_family_content', {
+      const result = await createClient(scope).rpc('review_family_content', {
         item: message.id,
         category: section,
         title_text: title,

@@ -1,0 +1,457 @@
+.office .desk .metrics {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 155px), 1fr));
+}
+.office .brand img {
+  background: white;
+  border-radius: 50%;
+  padding: 4px;
+}
+.office {
+  --pine: #115946;
+  --ink: #183930;
+  --edge: #dce6df;
+  --soft: #eff6f1;
+  display: grid;
+  grid-template-columns: 252px minmax(0, 1fr);
+  height: 100dvh;
+  background: #f5f7f4;
+  color: var(--ink);
+  line-height: 1.6;
+  font-size: 16px;
+}
+.office button,
+.office summary {
+  cursor: pointer;
+}
+.office button:disabled {
+  cursor: default;
+}
+.office :focus-visible {
+  outline: 3px solid #c18b30;
+  outline-offset: 2px;
+}
+.office > aside {
+  background: linear-gradient(158deg, #124c3d, #092f28);
+  display: flex;
+  flex-direction: column;
+  overflow: auto;
+  color: #fff;
+  padding: 24px 16px;
+}
+.office .brand,
+.office nav button,
+.office footer > *,
+.office-main > header,
+.office .identity,
+.office .intro-office,
+.office .kpi article,
+.office .desk h3,
+.office .line,
+.office .task,
+.office .distribution,
+.office .activity summary {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.office .brand {
+  padding: 0 5px 26px;
+  font:
+    24px Amiri,
+    serif;
+  border-bottom: 1px solid #ffffff2b;
+}
+.office small {
+  display: block;
+  font-weight: 400;
+  line-height: 1.5;
+  font-size: 14px;
+  color: #577168;
+}
+.office .brand small {
+  font: 14px/1.5 sans-serif;
+  color: #d6e6de;
+}
+.office nav {
+  margin: 25px 0;
+}
+.office nav button,
+.office footer > * {
+  min-height: 48px;
+  width: 100%;
+  padding: 10px 13px;
+  border-radius: 10px;
+  color: #ebf4ef;
+  margin-bottom: 5px;
+  text-align: start;
+}
+.office nav button:hover,
+.office footer > *:hover {
+  background: #ffffff12;
+}
+.office nav button[aria-current] {
+  background: #ffffff1c;
+  box-shadow: inset -3px 0 #e4bd74;
+  color: #ffe1a6;
+  font-weight: 700;
+}
+.office nav b {
+  margin-inline-start: auto;
+  background: #f9d898;
+  color: #254536;
+  border-radius: 15px;
+  padding: 0 9px;
+}
+.office footer {
+  margin-top: auto;
+  border-top: 1px solid #ffffff28;
+  padding-top: 14px;
+}
+.office .mobile {
+  display: none;
+}
+.office-main {
+  overflow: auto;
+  min-width: 0;
+}
+.office-main > header {
+  background: white;
+  border-bottom: 1px solid var(--edge);
+  padding: 14px 3.5%;
+  min-height: 76px;
+}
+.office-main h1 {
+  font-size: 23px;
+  font-weight: 800;
+}
+.office .refresh,
+.office .mobile {
+  width: 44px;
+  height: 44px;
+  place-items: center;
+  border-radius: 12px;
+}
+.office .refresh {
+  display: grid;
+  margin-inline-start: auto;
+  background: var(--soft);
+  color: var(--pine);
+}
+.office .identity {
+  padding-inline-start: 18px;
+  border-inline-start: 1px solid var(--edge);
+  font-weight: 700;
+}
+.office .identity svg {
+  color: var(--pine);
+}
+.office .desk {
+  width: 93%;
+  max-width: 1400px;
+  margin: auto;
+  padding: 25px 0 70px;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 20px;
+}
+.office .intro-office {
+  justify-content: space-between;
+}
+.office .intro-office h2 {
+  font:
+    700 30px/1.6 Amiri,
+    serif;
+}
+.office .intro-office p,
+.office .intro-office span,
+.office .desk section > p,
+.office time {
+  color: #526d62;
+  font-size: 15px;
+}
+.office .desk section > p {
+  margin: 12px 0;
+}
+.office .desk section:not(.kpi),
+.office .kpi article {
+  background: white;
+  border-radius: 18px;
+  padding: 20px;
+  border: 1px solid var(--edge);
+  box-shadow: 0 3px 10px #244c3805;
+  overflow-wrap: anywhere;
+}
+.office .kpi,
+.office .dash,
+.office .fields,
+.office .metrics {
+  display: grid;
+  gap: 16px;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+}
+.office .dash {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+.office .kpi article {
+  padding: 18px 14px;
+  color: #466257;
+  font-size: 15px;
+  font-weight: 600;
+}
+.office .kpi strong,
+.office .metrics strong {
+  display: block;
+  color: var(--ink);
+  font-size: 29px;
+  font-weight: 800;
+  line-height: 1.25;
+}
+.office .kpi i {
+  display: grid;
+  place-items: center;
+  border-radius: 14px;
+  color: #196752;
+  background: #e1f3ec;
+  width: 48px;
+  height: 48px;
+  flex: none;
+}
+.office .kpi article:nth-child(2) i,
+.office .task b {
+  background: #fff3da;
+  color: #915f10;
+}
+.office .kpi article:nth-child(3) i {
+  background: #e7eff8;
+  color: #346997;
+}
+.office .kpi article:last-child i {
+  background: #fceeea;
+  color: #ac4f42;
+}
+.office .desk h3 {
+  font-size: 19px;
+  font-weight: 800;
+  margin-bottom: 14px;
+}
+.office h3:not(:first-child) {
+  margin-top: 24px;
+}
+.office h3 > svg {
+  color: var(--pine);
+  width: 21px;
+}
+.office .desk h3 small,
+.office h3 button,
+.office .task svg,
+.office time,
+.office .line > :nth-child(2) {
+  margin-inline-start: auto;
+}
+.office .distribution {
+  margin: 15px 0;
+  font-weight: 600;
+  font-size: 15px;
+}
+.office .distribution span {
+  width: 89px;
+}
+.office .distribution div {
+  flex: 1;
+  background: #eff3ef;
+  border-radius: 9px;
+}
+.office .distribution i {
+  display: block;
+  height: 10px;
+  border-radius: 9px;
+}
+.office .distribution b {
+  width: 50px;
+  text-align: end;
+}
+.office .task,
+.office .line,
+.office summary {
+  padding: 10px 0;
+  width: 100%;
+  min-height: 46px;
+  border-bottom: 1px solid #eef2ee;
+  font-weight: 600;
+  text-align: start;
+}
+.office .task b {
+  border-radius: 10px;
+  min-width: 38px;
+  line-height: 36px;
+  text-align: center;
+}
+.office .task:not(:disabled):hover,
+.office summary:hover {
+  color: var(--pine);
+  background: #f6faf6;
+}
+.office .activity summary {
+  font-size: 15px;
+}
+.office time {
+  font-size: 13px;
+  font-weight: 400;
+}
+.office .activity p {
+  font-size: 14px;
+  direction: rtl;
+  background: var(--soft);
+  padding: 8px;
+}
+.office .metrics div {
+  background: var(--soft);
+  padding: 16px;
+  border-radius: 12px;
+}
+.office .fields {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 185px), 1fr));
+  align-items: center;
+  gap: 10px;
+  margin: 16px 0;
+}
+.office .field,
+.office .publication :is(input:not([type='checkbox']), select, textarea) {
+  display: block;
+  background: #fafcfb;
+  color: var(--ink);
+  border: 1px solid #c2d5cb;
+  border-radius: 10px;
+  padding: 10px;
+  min-height: 46px;
+  margin: 6px 0 12px;
+  width: 100%;
+  min-width: 0;
+}
+.office .desk :is(button:not(.task, .btn-base), a.primary) {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 8px 14px;
+  min-height: 44px;
+  color: var(--pine);
+  background: #e8f4ee;
+  border-radius: 10px;
+  font-weight: 700;
+  margin: 6px 0;
+}
+.office .desk :is(button.primary:not(.task), a.primary) {
+  background: var(--pine);
+  color: white;
+}
+.office .desk button:disabled:not(.task) {
+  opacity: 0.55;
+}
+.office .review {
+  margin: 16px 0;
+  background: #f6f9f6;
+  padding: 18px;
+  border-radius: 14px;
+}
+.office input[type='file'] {
+  display: block;
+  max-width: 100%;
+  margin: 15px 0;
+}
+.office .review img {
+  max-height: 190px;
+}
+.office .notice {
+  position: fixed;
+  bottom: 20px;
+  left: 5%;
+  z-index: 99999;
+  padding: 14px 20px;
+  border-radius: 12px;
+  background: #183b31;
+  color: white;
+  max-width: 90%;
+}
+@media (max-width: 1180px) {
+  .office .kpi,
+  .office .metrics {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .office .dash {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+@media (max-width: 900px) {
+  .office {
+    display: block;
+  }
+  .office-main {
+    height: 100%;
+  }
+  .office .mobile {
+    display: grid;
+  }
+  .office > aside {
+    display: none;
+    position: fixed;
+    inset: 0 0 0 auto;
+    width: min(320px, 96%);
+    z-index: 500;
+  }
+  .office > aside.shown {
+    display: flex;
+  }
+  .office .veil {
+    background: #001d1880;
+    position: fixed;
+    inset: 0;
+    z-index: 499;
+  }
+  .office .brand button {
+    margin-inline-start: auto;
+  }
+  .office .identity div,
+  .office .intro-office > span {
+    display: none;
+  }
+  .office .desk {
+    gap: 14px;
+    padding-top: 16px;
+  }
+  .office .kpi,
+  .office .metrics {
+    gap: 9px;
+  }
+  .office .kpi article {
+    display: block;
+    padding: 12px;
+    font-size: 14px;
+  }
+  .office .kpi i {
+    width: 36px;
+    height: 36px;
+    margin-bottom: 6px;
+    border-radius: 10px;
+  }
+  .office .kpi svg {
+    width: 21px;
+  }
+  .office .desk section:not(.kpi) {
+    padding: 14px;
+  }
+  .office .line,
+  .office .activity summary,
+  .office .desk h3 {
+    flex-wrap: wrap;
+    gap: 6px;
+  }
+  .office .intro-office h2 {
+    font-size: 26px;
+  }
+  .office .review {
+    padding: 9px;
+  }
+  .office .task {
+    font-size: 15px;
+  }
+}
