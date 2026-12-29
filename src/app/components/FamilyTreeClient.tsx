@@ -23,15 +23,15 @@ import {
 import TreeToolbar from './TreeToolbar';
 import PersonDetailsModal from './PersonDetailsModal';
 import ZoomControls from './ZoomControls';
-import NodeModal from './NodeModal';
-import EdgeStyleModal from './EdgeStyleModal';
-import AdminModal from './AdminModal';
-import AuthModal from './AuthModal';
 import TreeHeader from './TreeHeader';
-import VisitorFeedbackModal from './VisitorFeedbackModal';
 import { Toaster, toast } from 'sonner';
 import { createClient } from '@/lib/supabase/client';
 
+const AdminModal = dynamic(() => import('./AdminModal'), { ssr: false });
+const EdgeStyleModal = dynamic(() => import('./EdgeStyleModal'), { ssr: false });
+const NodeModal = dynamic(() => import('./NodeModal'), { ssr: false });
+const VisitorFeedbackModal = dynamic(() => import('./VisitorFeedbackModal'), { ssr: false });
+const AuthModal = dynamic(() => import('./AuthModal'), { ssr: false });
 const TreeCanvas = dynamic(() => import('./TreeCanvas'), { ssr: false });
 
 function getPendingLocalSettings(): AppSettings | null {
@@ -110,6 +110,7 @@ export default function FamilyTreeClient() {
   const [showFeedbackModal, setShowFeedbackModal] = useState(false);
   const [nodeModalParentId, setNodeModalParentId] = useState<string>('');
   const [isSidebarOpen, setIsSidebarOpen] = useState(false);
+  const [loadFailed, setLoadFailed] = useState(false);
   const [isLoadingData, setIsLoadingData] = useState(true);
   const [isPrinting, setIsPrinting] = useState(false);
   const [isPrintReady, setIsPrintReady] = useState(false);
@@ -290,7 +291,7 @@ export default function FamilyTreeClient() {
         setPendingRequests(remoteRequests);
 
       } catch {
-        toast.error('تعذّر تحميل بيانات الشجرة. أعد المحاولة بتحديث الصفحة.');
+        setLoadFailed(true);
       } finally {
         setIsLoadingData(false);
       }
@@ -342,25 +343,24 @@ export default function FamilyTreeClient() {
       }
     };
 
-    const handleFocus = () => {
-      reloadSettingsFromDB();
-      reloadPersonsFromDB();
+    // focus and visibilitychange often arrive together on mobile.
+    let refreshing = false;
+    const handleFocus = async () => {
+      if (document.visibilityState !== 'visible' || refreshing) return;
+      refreshing = true;
+      try { await Promise.all([reloadSettingsFromDB(), reloadPersonsFromDB()]); }
+      finally { refreshing = false; }
     };
-
     window.addEventListener('storage', handleStorageEvent);
     window.addEventListener('fam_settings_changed', handleCustomSettingsChange);
     window.addEventListener('focus', handleFocus);
-    document.addEventListener('visibilitychange', () => {
-      if (document.visibilityState === 'visible') {
-        reloadSettingsFromDB();
-        reloadPersonsFromDB();
-      }
-    });
+    document.addEventListener('visibilitychange', handleFocus);
 
     return () => {
       window.removeEventListener('storage', handleStorageEvent);
       window.removeEventListener('fam_settings_changed', handleCustomSettingsChange);
       window.removeEventListener('focus', handleFocus);
+      document.removeEventListener('visibilitychange', handleFocus);
     };
   }, []);
 
@@ -664,16 +664,23 @@ export default function FamilyTreeClient() {
         settings.bgStyle === 'bg-dots' ? 'bg-dots-canvas' : 'bg-default-canvas'
       }`} />
 
-      {/* Loading overlay */}
+      {/* Leave the search controls usable while the directory is loading. */}
       {isLoadingData && (
-        <div className="absolute inset-0 z-50 flex items-center justify-center bg-black/40 backdrop-blur-sm">
-          <div className="glass rounded-2xl px-8 py-6 flex flex-col items-center gap-3">
+        <div role="status" className="pointer-events-none absolute inset-x-0 bottom-0 z-10 flex items-center justify-center" style={{top: "var(--tree-controls-height)"}}>
+          <div className="glass mx-4 rounded-2xl px-6 py-6 flex flex-col items-center gap-3 text-center">
             <svg className="animate-spin w-8 h-8 text-primary" viewBox="0 0 24 24" fill="none">
               <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4" />
               <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8v8H4z" />
             </svg>
-            <span className="text-sm font-semibold text-foreground">جارٍ تحميل بيانات الشجرة...</span>
+            <span className="text-sm font-semibold text-foreground">جارٍ تجهيز شجرة العائلة…</span>
+            <span className="text-sm text-muted-foreground">اكتب الاسم الآن وستظهر النتائج عند اكتمال التحميل.</span>
           </div>
+        </div>
+      )}
+      {loadFailed && !persons.length && (
+        <div role="alert" className="absolute inset-x-0 top-1/2 z-20 text-center">
+          <p className="mb-3">تعذّر تحميل الشجرة. تحقّق من اتصالك ثم حاول مجددًا.</p>
+          <button className="btn-base btn-primary" onClick={() => window.location.reload()}>إعادة المحاولة</button>
         </div>
       )}
       {/* Top Header */}
@@ -694,6 +701,7 @@ export default function FamilyTreeClient() {
         pendingCount={pendingRequests.length}
         resultsOpen={resultsOpen}
         onShowResults={() => { if (normalizeArabic(searchQuery)) { closePersonDetails(); setResultsOpen(true); } }}
+        loading={isLoadingData || !persons.length}
         searchQuery={searchQuery}
         searchMatches={searchMatches}
         searchIndex={searchIndex}
@@ -741,7 +749,8 @@ export default function FamilyTreeClient() {
         <CanvasErrorBoundary key={canvasRecoveryKey} onError={recoverCanvas}>
           <TreeCanvas
             persons={persons}
-            view={view}
+            busy={isLoadingData || loadFailed}
+            view={!initialFitDone.current && treeBounds && hasMeasuredCanvas ? getFitView(treeBounds, canvasSize) : view}
             minZoom={minZoom}
             setView={setSafeView}
             settings={settings}

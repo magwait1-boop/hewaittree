@@ -4,9 +4,10 @@ import type { Person, AppSettings } from '@/lib/familyData';
 import { getGeneration } from '@/lib/familyData';
 import type { ViewState } from './FamilyTreeClient';
 import { measurePrintBounds, getPrintPageSize, type PrintBounds } from '@/lib/treePrint';
-import { clampTreeZoom, DEFAULT_MIN_ZOOM, getGenerationOverride, getNodeDimensions as measureNodeDimensions, getNodeBounds, intersectsViewport } from '@/lib/treeViewport';
+import { clampTreeZoom, DEFAULT_MIN_ZOOM, getGenerationOverride, getNodeDimensions as measureNodeDimensions, getNodeBounds, connection, spatialLookup } from '@/lib/treeViewport';
 
 interface Props {
+  busy?: boolean;
   persons: Person[];
   view: ViewState;
   setView: React.Dispatch<React.SetStateAction<ViewState>>;
@@ -63,7 +64,7 @@ function capturePointer(element: SVGElement, pointerId: number) {
 }
 
 export default function TreeCanvas({
-  persons, view, setView, settings, minZoom = DEFAULT_MIN_ZOOM,
+  busy = false, persons, view, setView, settings, minZoom = DEFAULT_MIN_ZOOM,
   searchMatches, selectedIds, sidebarNodeId,
   onNodeClick, onNodeDblClick, onNodeDrag, onEdgeClick, canEditEdges = false, canDrag,
   personMap, onBgClick,
@@ -111,6 +112,7 @@ export default function TreeCanvas({
   }, []);
 
   const getGenOverride = useCallback((p: Person) => {
+    if (!settings.generationOverrides || !Object.keys(settings.generationOverrides).length) return null;
     const gen = getGeneration(p.id, personMap);
     return getGenerationOverride(settings, gen);
   }, [settings, personMap]);
@@ -125,27 +127,33 @@ export default function TreeCanvas({
   const safePanY = Number.isFinite(view.y) ? Math.round(view.y) : 0;
   const drawingView = { x: safePanX, y: safePanY, scale: safeZoom };
 
-  // Test the entire card/label, not just its center. The same sanitized view
-  // drives culling and the SVG transform, including zoom levels below 20%.
-  const visiblePersons = isPrinting ? persons : persons.filter(person =>
-    intersectsViewport(getNodeBounds(person, getNodeDimensions(person)), drawingView, canvasSize));
-  const visibleIds = new Set(visiblePersons.map(person => person.id));
-  const visibleEdges = persons.filter(child => {
-    if (!child.fatherId) return false;
-    if (isPrinting || visibleIds.has(child.id) || visibleIds.has(child.fatherId)) return true;
-    const parent = personMap.get(child.fatherId);
-    if (!parent) return false;
-    const fromY = parent.manualY + getNodeDimensions(parent).h / 2;
-    const toY = child.manualY - getNodeDimensions(child).h / 2;
-    // Every existing line style stays inside the bounds of its endpoints.
-    // Keep an edge crossing the viewport even when both cards are offscreen.
-    return intersectsViewport({
-      left: Math.min(parent.manualX, child.manualX),
-      right: Math.max(parent.manualX, child.manualX),
-      top: Math.min(fromY, toY), bottom: Math.max(fromY, toY),
-      width: Math.abs(child.manualX - parent.manualX), height: Math.abs(toY - fromY),
-    }, drawingView, canvasSize);
-  });
+  // Keep the same SVG and world coordinates. At overview scale a label is
+  // only a few pixels tall. Batch tiny shapes instead of mounting thousands
+  // of text nodes, filters and event listeners. Editors and print stay exact.
+  const overview = !isPrinting && !canEditEdges && !canDrag &&
+    persons.length >= 500 && safeZoom < 0.14;
+  const links = useMemo(() => {
+    const result = new Map<string, ReturnType<typeof connection>>();
+    for (const child of persons) {
+      if (!child.fatherId) continue;
+      const parent = personMap.get(child.fatherId);
+      if (parent) result.set(child.id, connection(parent, child, getNodeDimensions(parent),
+        getNodeDimensions(child), settings.lineStyle));
+    }
+    return result;
+  }, [persons, personMap, getNodeDimensions, settings.lineStyle]);
+  const detail = !overview && !isPrinting;
+  const lookup = useMemo(() => {
+    if (!detail) return null;
+    return {
+      cards: spatialLookup(persons.map(person => ({
+        person, bounds: getNodeBounds(person, getNodeDimensions(person)),
+      }))),
+      edges: spatialLookup(persons.filter(p => links.has(p.id)).map(person => ({
+        person, bounds: links.get(person.id)!.bounds,
+      }))),
+    };
+  }, [detail, persons, links, getNodeDimensions]);
 
   const getShape = useCallback((p: Person): 'rect' | 'pill' | 'ellipse' => {
     if (p.gender === 'ذكر') return settings.maleShape;
@@ -161,6 +169,48 @@ export default function TreeCanvas({
     if (p.gender === 'أنثى') return '#fcd9d9';
     return '#add7a0';
   }, [getGenOverride]);
+
+  const batches = useMemo(() => {
+    if (!overview) return null;
+    const edges = new Map<string, { color: string; width: number; paths: string[] }>();
+    const cards = new Map<string, string[]>();
+    for (const p of persons) {
+      const link = links.get(p.id);
+      if (link) {
+        const color = p.edgeColor || 'var(--tree-edge)';
+        const width = p.edgeWidth ?? 2;
+        const key = color + ':' + width;
+        const group = edges.get(key) ?? { color, width, paths: [] as string[] };
+        group.paths.push(link.path);
+        edges.set(key, group);
+      }
+      const { w, h } = getNodeDimensions(p);
+      const color = getNodeColor(p);
+      const paths = cards.get(color) ?? [];
+      // A subpixel rectangle still has a visible outline at full-tree fit.
+      paths.push(`M${p.manualX-w/2} ${p.manualY-h/2}h${w}v${h}h-${w}Z`);
+      cards.set(color, paths);
+    }
+    return <>
+      {Array.from(edges, ([key, group]) => <path key={'link'+key}
+        data-links={group.paths.length} d={group.paths.join('')} stroke={group.color}
+        strokeWidth={group.width} vectorEffect="non-scaling-stroke" opacity={0.7}
+        fill="none" pointerEvents="none"/>)}
+      {Array.from(cards, ([color, paths]) => <path key={'card'+color}
+        data-cards={paths.length} d={paths.join('')} fill={color} stroke={color}
+        strokeWidth={1.25} vectorEffect="non-scaling-stroke" pointerEvents="none"/>)}
+    </>;
+  }, [overview, persons, links, getNodeDimensions, getNodeColor]);
+  // Expand selected nodes in the same SVG layer without visiting the full
+  // directory during every drag frame. Search supplies the active ID only.
+  const activeId = searchMatches[0];
+  const overviewDetails = useMemo(() => overview ? persons.filter(p =>
+    !p.fatherId || selectedIds.has(p.id) || p.id === sidebarNodeId || p.id === activeId ||
+    getNodeDimensions(p).fs * 0.14 >= 5) : [],
+    [overview, persons, selectedIds, sidebarNodeId, activeId, getNodeDimensions]);
+  const visiblePersons = isPrinting ? persons : lookup ? lookup.cards(drawingView,canvasSize) : overviewDetails;
+  const visibleEdges = isPrinting ? persons.filter(p => links.has(p.id)) :
+    lookup ? lookup.edges(drawingView,canvasSize) : [];
 
   // Wheel zoom
   const handleWheel = useCallback((e: WheelEvent) => {
@@ -245,8 +295,24 @@ export default function TreeCanvas({
   }, [view.x, view.y, canDrag, onNodeDblClick]);
 
   const handlePointerDown = useCallback((e: React.PointerEvent<SVGSVGElement>) => {
+    if (overview && svgRef.current) {
+      const rect = svgRef.current.getBoundingClientRect();
+      const x = (e.clientX - rect.left - safePanX) / safeZoom;
+      const y = (e.clientY - rect.top - safePanY) / safeZoom;
+      let closest: string | null = null, distance = Infinity;
+      for (const person of persons) {
+        const { w,h } = getNodeDimensions(person);
+        const dx = Math.abs(x-person.manualX), dy = Math.abs(y-person.manualY);
+        if (dx <= w/2 + 1/safeZoom && dy <= h/2 + 1/safeZoom && dx*dx+dy*dy < distance) {
+          closest = person.id;
+          distance = dx*dx+dy*dy;
+        }
+      }
+      beginPointer(e, closest);
+      return;
+    }
     beginPointer(e, null);
-  }, [beginPointer]);
+  }, [beginPointer, overview, safePanX, safePanY, safeZoom, persons, getNodeDimensions]);
 
   const handleNodePointerDown = useCallback((e: React.PointerEvent<SVGGElement>) => {
     e.stopPropagation();
@@ -369,19 +435,6 @@ export default function TreeCanvas({
     lastClickTime.current = 0;
   }, []);
 
-  const renderEdgePath = (parent: Person, child: Person): string => {
-    const { h: ph } = getNodeDimensions(parent);
-    const { h: ch } = getNodeDimensions(child);
-    const fx = parent.manualX;
-    const fy = parent.manualY + ph / 2;
-    const nx = child.manualX;
-    const ny = child.manualY - ch / 2;
-    const my = (fy + ny) / 2;
-    if (settings.lineStyle === 'straight') return `M ${fx} ${fy} L ${nx} ${ny}`;
-    if (settings.lineStyle === 'step') return `M ${fx} ${fy} L ${fx} ${my} L ${nx} ${my} L ${nx} ${ny}`;
-    return `M ${fx} ${fy} C ${fx} ${my}, ${nx} ${my}, ${nx} ${ny}`;
-  };
-
   // Render every card at its original coordinates before measuring. Layout
   // effects also run synchronously when the browser's beforeprint event fires.
   useLayoutEffect(() => {
@@ -472,17 +525,18 @@ export default function TreeCanvas({
         style={{ cursor: 'default' }}
       />
 
-      <g ref={contentRef} data-tree-content transform={isPrinting ? undefined : transformStr}>
+      <g ref={contentRef} data-tree-content data-overview={overview ? persons.length : undefined} transform={isPrinting ? undefined : transformStr}>
+        {batches}
         {/* Edges */}
         <g>
           {visibleEdges.map(child => {
             const parent = personMap.get(child.fatherId);
             if (!parent) return null;
-            const d = renderEdgePath(parent, child);
+            const d = links.get(child.id)!.path;
             const strokeColor = child.edgeColor || (isPrinting && whitePaper ? '#475569' : 'var(--tree-edge)');
             return (
               <g key={`edge-${child.id}`}>
-                {!isPrinting && <path
+                {!isPrinting && canEditEdges && <path
                   d={d}
                   fill="none"
                   stroke="transparent"
@@ -582,7 +636,7 @@ export default function TreeCanvas({
       </g>
 
       {/* Empty state */}
-      {persons.length === 0 && (
+      {!busy && persons.length === 0 && (
         <text
           x={canvasSize.w / 2} y={canvasSize.h / 2}
           textAnchor="middle"

@@ -90,3 +90,40 @@ test('empty and nonfinite node coordinates do not make fitting produce invalid v
   assert.equal(viewport.clampTreeZoom(0.001, 0.002), 0.002);
   assert.equal(viewport.clampTreeZoom(30, 0.002), 3);
 });
+
+test('spatial index agrees with whole-scene scan at tile boundaries, negative and extreme coordinates', () => {
+  const rows = Array.from({ length: 20000 }, (_, i) => {
+    const p = person(String(i), ((i * 307) % 54000) - 27000, ((i % 100) - 55) * 256, {
+      cardWidth: i % 777 ? 150 : 52000,
+      cardHeight: i % 613 ? 80 : 8100,
+    });
+    return {
+      person: p,
+      bounds: viewport.getNodeBounds(p, viewport.getNodeDimensions(p, settings, new Map())),
+    };
+  });
+  const query = viewport.spatialLookup(rows);
+  for (const scale of [0.001, 0.14, 0.7, 1, 3]) {
+    for (const x of [-5120, -1024, 0, 1024, 27500]) {
+      const view = { x, y: -x / 3, scale };
+      const size = { w: 390, h: 620 };
+      const expected = rows.filter((item) => viewport.intersectsViewport(item.bounds, view, size));
+      assert.deepEqual(
+        query(view, size).map((p) => p.id),
+        expected.map((item) => item.person.id)
+      );
+    }
+  }
+});
+
+test('long step, straight and curved links crossing the screen survive clipping', () => {
+  const parent = person('r', -1200000, -500);
+  const child = person('s', 1200000, 1100, { fatherId: 'r' });
+  const dims = viewport.getNodeDimensions(parent, settings, new Map());
+  for (const style of ['step', 'straight', 'curve']) {
+    const link = viewport.connection(parent, child, dims, dims, style);
+    assert.match(link.path, style === 'curve' ? / C / : / L /);
+    const query = viewport.spatialLookup([{ person: child, bounds: link.bounds }]);
+    assert.deepEqual(query({ x: 0, y: 0, scale: 1 }, { w: 390, h: 620 }), [child]);
+  }
+});

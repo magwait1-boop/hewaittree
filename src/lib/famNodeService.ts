@@ -159,7 +159,7 @@ export async function saveSettings(settings: Record<string, unknown>): Promise<b
  */
 export async function fetchAllPersons(): Promise<Person[] | null> {
   const supabase = createClient();
-  const allRows: Record<string, unknown>[] = [];
+  const allRows: Person[] = [];
   let start = 0;
 
   try {
@@ -181,7 +181,7 @@ export async function fetchAllPersons(): Promise<Person[] | null> {
 
       if (!data || data.length === 0) break;
 
-      allRows.push(...(data as Record<string, unknown>[]));
+      allRows.push(...(data as Record<string, unknown>[]).map(fromRow));
 
       // If we received fewer rows than PAGE_SIZE, we've reached the end
       if (data.length < PAGE_SIZE) break;
@@ -190,7 +190,7 @@ export async function fetchAllPersons(): Promise<Person[] | null> {
     }
 
     console.log(`[famNodeService] fetchAllPersons: loaded ${allRows.length} rows total`);
-    return allRows.map(fromRow);
+    return allRows;
   } catch (err: unknown) {
     console.error('[famNodeService] fetchAllPersons exception:', err);
     return null;

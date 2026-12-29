@@ -8,6 +8,7 @@ interface Props {
   persons: Person[];
   currentUser: CurrentUser | null;
   pendingCount: number;
+  loading: boolean;
   resultsOpen: boolean;
   onShowResults: () => void;
   searchQuery: string;
@@ -25,7 +26,7 @@ interface Props {
 
 export default function TreeToolbar({
   persons, currentUser, pendingCount,
-  resultsOpen, onShowResults, searchQuery, searchMatches, searchIndex, onSearch, onNavigateSearch,
+  loading, resultsOpen, onShowResults, searchQuery, searchMatches, searchIndex, onSearch, onNavigateSearch,
   onAddPerson, onOpenAdmin,
   onOpenSettings, onPrint, cardsFrozen, onToggleCardsFrozen,
 }: Props) {
@@ -98,8 +99,8 @@ export default function TreeToolbar({
             title="النتيجة السابقة"
           >▲</button>
           <span id="tree-search-count" role="status" aria-live="polite" aria-atomic="true" className="w-16 min-w-[3rem] flex-shrink-0 text-center text-xs font-bold tabular-nums text-foreground sm:w-auto sm:text-sm">
-            <span dir="ltr">{searchMatches.length ? searchIndex + 1 : 0} / {searchMatches.length}</span>
-            <span className="sr-only">{searchQuery.trim() && !searchMatches.length ? 'لا توجد نتائج' : 'نتائج البحث'}</span>
+            {loading || !searchQuery.trim() ? <span aria-hidden="true">—</span> : <span dir="ltr">{searchMatches.length ? searchIndex + 1 : 0} / {searchMatches.length}</span>}
+            <span className="sr-only">{loading ? 'بانتظار البيانات' : searchQuery.trim() && !searchMatches.length ? 'لا توجد نتائج' : 'نتائج البحث'}</span>
           </span>
           <button
             type="button"
@@ -154,12 +155,12 @@ export default function TreeToolbar({
               {totalPersons.toLocaleString('ar-EG')} شخص
             </span>
           </div>
-          <div className="hidden xl:block">
+          {totalBranches > 0 && <div className="hidden xl:block">
             <span className="stat-pill whitespace-nowrap">
               <span className="inline-block h-2 w-2 rounded-full bg-warning" />
               {totalBranches.toLocaleString('ar-EG')} فروع رئيسية
             </span>
-          </div>
+          </div>}
           </>}
         </div>
       </div>

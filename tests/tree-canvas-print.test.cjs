@@ -366,3 +366,73 @@ test('oversized print pages scale both dimensions together to the PDF limit', ()
     almostEqual(page.widthMm / page.heightMm, bounds.width / bounds.height);
   }
 });
+
+const scene = Array.from({ length: 3000 }, (_, i) =>
+  Object.freeze({
+    id: 'n' + i,
+    name: 'اختبار' + i,
+    gender: 'ذكر',
+    manualX: i * 200,
+    manualY: 50,
+    fatherId: i ? 'n' + Math.max(0, Math.floor((i - 3) / 2)) : '',
+    cardBgColor: i % 2 ? '#5adc89' : '#451200',
+    edgeColor: '#123456',
+    edgeWidth: 3,
+  })
+);
+const big = {
+  persons: scene,
+  personMap: new Map(scene.map((p) => [p.id, p])),
+  minZoom: 0.0001,
+  view: { x: 0, y: 0, scale: 0.002 },
+};
+test('full SVG overview represents each card and link at its own coordinates with bounded DOM', () => {
+  const canvas = createCanvas(big);
+  const paths = visit(canvas, (e) => e.type === 'path').map(({ element: e }) => e.props);
+  const cards = paths.filter((p) => p['data-cards']);
+  const links = paths.filter((p) => p['data-links']);
+  assert.equal(cards.length, 2);
+  assert.equal(links.length, 1);
+  assert.equal(
+    cards.reduce((n, p) => n + p['data-cards'], 0),
+    3000
+  );
+  assert.equal(links[0]['data-links'], 2999);
+  assert.equal(links[0].stroke, '#123456');
+  assert.equal(links[0].strokeWidth, 3);
+  assert.equal(links[0].d.match(/M /g).length, 2999);
+  assert.equal(
+    cards.reduce((n, p) => n + p.d.match(/M/g).length, 0),
+    3000
+  );
+  assert.ok(nodeElements(canvas).length < 5);
+  for (const p of scene) {
+    const dims = viewportHelpers.getNodeDimensions(p, { baseFontSize: 14 }, big.personMap);
+    assert.ok(
+      cards.find((c) => c.fill === p.cardBgColor).d.includes('M' + (p.manualX - dims.w / 2) + ' ')
+    );
+  }
+});
+test('camera jump restores the target label and current highlight outside the previous viewport', () => {
+  const detail = (x) =>
+    createCanvas({ ...big, view: { x, y: 0, scale: 1 }, searchMatches: ['n2999'] });
+  assert.ok(!nodeElements(detail(0)).some((p) => p.props['data-node-id'] === 'n2999'));
+  const focused = nodeElements(detail(-2999 * 200 + 200));
+  assert.ok(focused.length < 25);
+  assert.equal(
+    focused.find((p) => p.props['data-node-id'] === 'n2999').props.filter,
+    'url(#glow-highlight)'
+  );
+});
+test('editor retains individual handles at full fit', () => {
+  const editor = createCanvas({ ...big, canEditEdges: true, canDrag: true });
+  assert.equal(nodeElements(editor).length, scene.length);
+  assert.equal(
+    visit(editor, (e) => e.type === 'path' && e.props.stroke === 'transparent').length,
+    scene.length - 1
+  );
+});
+test('no empty tree message while data is pending', () => {
+  const tree = createCanvas({ busy: true, persons: [] });
+  assert.equal(visit(tree, (e) => e.type === 'text').length, 0);
+});

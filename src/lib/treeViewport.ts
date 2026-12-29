@@ -37,7 +37,10 @@ export function getNodeDimensions(
   settings: AppSettings,
   personMap: Map<string, Person>
 ) {
-  const override = getGenerationOverride(settings, getGeneration(person.id, personMap));
+  const override =
+    settings.generationOverrides && Object.keys(settings.generationOverrides).length
+      ? getGenerationOverride(settings, getGeneration(person.id, personMap))
+      : null;
   const baseFontSize = override?.fontSize ?? person.cardFontSize ?? settings.baseFontSize;
   const scale = override?.scale ?? person.nodeScale ?? 1;
   const fs = baseFontSize * scale;
@@ -158,4 +161,89 @@ export function intersectsViewport(
     bounds.bottom * view.scale + view.y >= -padding &&
     bounds.top * view.scale + view.y <= viewport.h + padding
   );
+}
+
+// World-space geometry is independent of the current camera. Reuse it for
+// drawing, hit-testing and clipping, including links with both ends offscreen.
+type Size = ReturnType<typeof getNodeDimensions>;
+export function connection(
+  parent: Person,
+  child: Person,
+  parentSize: Size,
+  childSize: Size,
+  style: AppSettings['lineStyle']
+) {
+  const x = parent.manualX,
+    y = parent.manualY + parentSize.h / 2;
+  const u = child.manualX,
+    v = child.manualY - childSize.h / 2;
+  const mid = (y + v) / 2;
+  const path =
+    style === 'straight'
+      ? `M ${x} ${y} L ${u} ${v}`
+      : style === 'step'
+        ? `M ${x} ${y} L ${x} ${mid} L ${u} ${mid} L ${u} ${v}`
+        : `M ${x} ${y} C ${x} ${mid}, ${u} ${mid}, ${u} ${v}`;
+  return {
+    path,
+    bounds: {
+      left: Math.min(x, u),
+      right: Math.max(x, u),
+      top: Math.min(y, v),
+      bottom: Math.max(y, v),
+      width: Math.abs(x - u),
+      height: Math.abs(y - v),
+    },
+  };
+}
+
+// A bounded grid keeps typical detail queries local. Very long links stay
+// in a separate list instead of being copied into thousands of grid cells.
+export function spatialLookup(items: { person: Person; bounds: TreeBounds }[]) {
+  const cell = (x: number) => Math.floor(x / 1024);
+  const buckets = new Map<string, number[]>();
+  const wide: number[] = [];
+  items.forEach(({ bounds: b }, i) => {
+    const x0 = cell(b.left),
+      x1 = cell(b.right),
+      y0 = cell(b.top),
+      y1 = cell(b.bottom);
+    if (
+      !Number.isSafeInteger(x0) ||
+      !Number.isSafeInteger(x1) ||
+      !Number.isSafeInteger(y0) ||
+      !Number.isSafeInteger(y1) ||
+      (x1 - x0 + 1) * (y1 - y0 + 1) > 12
+    ) {
+      wide.push(i);
+      return;
+    }
+    for (let x = x0; x <= x1; x++)
+      for (let y = y0; y <= y1; y++) {
+        const key = x + ',' + y;
+        const list = buckets.get(key);
+        if (list) list.push(i);
+        else buckets.set(key, [i]);
+      }
+  });
+  return (view: TreeView, size: ViewportSize) => {
+    const x0 = cell((-300 - view.x) / view.scale),
+      x1 = cell((size.w + 300 - view.x) / view.scale);
+    const y0 = cell((-300 - view.y) / view.scale),
+      y1 = cell((size.h + 300 - view.y) / view.scale);
+    const intersects = (item: (typeof items)[number]) =>
+      intersectsViewport(item.bounds, view, size);
+    if (![x0, x1, y0, y1].every(Number.isSafeInteger) || (x1 - x0 + 1) * (y1 - y0 + 1) > 512)
+      return items.filter(intersects).map((item) => item.person);
+    const found = new Set(wide);
+    for (let x = x0; x <= x1; x++)
+      for (let y = y0; y <= y1; y++) {
+        const group = buckets.get(x + ',' + y);
+        if (group) for (const i of group) found.add(i);
+      }
+    return Array.from(found)
+      .filter((i) => intersects(items[i]))
+      .sort((a, b) => a - b)
+      .map((i) => items[i].person);
+  };
 }
