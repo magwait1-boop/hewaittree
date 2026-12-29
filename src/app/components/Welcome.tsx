@@ -16,6 +16,8 @@ import { directoryStats } from '@/lib/heritage';
 
 type Props = {
   people: Person[];
+  shareBranch?: (id:string)=>ReactNode;
+  journal?: ReactNode;
   branchColor?: string;
   index: NameSearchIndex;
   failed: boolean;
@@ -33,7 +35,7 @@ const steps = [
 ] as const;
 
 export default function Welcome({
-  people,
+  people, shareBranch, journal,
   branchColor,
   index,
   failed,
@@ -135,8 +137,8 @@ export default function Welcome({
         <h2>فروع العائلة</h2>
         <div className="branch-grid">
           {sons.map((son) => (
+            <article key={son.id}>
             <button
-              key={son.id}
               onClick={() => explore(son.id)}
               style={{
                 borderTopColor:
@@ -164,9 +166,12 @@ export default function Welcome({
                 استكشف الفرع <ArrowLeft size={17} />
               </small>
             </button>
+            {shareBranch?.(son.id)}
+            </article>
           ))}
         </div>
       </section>
+      {journal}
       <section className="welcome-block guide">
         <h2>كيف تستخدم الشجرة؟</h2>
         <div>
@@ -179,7 +184,7 @@ export default function Welcome({
           ))}
         </div>
       </section>
-      {/* Reserved for approved family material. No placeholder content. */}
+
       <footer>
         شجرة عائلة آل حويت · كفر هلال <a href="#home">العودة للأعلى ↑</a>
       </footer>

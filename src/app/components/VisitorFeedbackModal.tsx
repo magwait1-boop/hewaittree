@@ -1,6 +1,6 @@
 'use client';
 
-import { useRef, useState, type FormEvent } from 'react';
+import { useMemo, useRef, useState, type FormEvent } from 'react';
 import FeedbackDialog from './FeedbackDialog';
 import { submitVisitorFeedback } from '@/lib/visitorFeedbackService';
 import {
@@ -10,8 +10,79 @@ import {
   type VisitorFeedbackInput,
 } from '@/lib/visitorFeedbackValidation';
 
-export default function VisitorFeedbackModal({ onClose, suggestedName, context = '' }: { context?: string; onClose: () => void; suggestedName?: string }) {
-  const [form, setForm] = useState<VisitorFeedbackInput>({ name: '', phone: '', message: suggestedName ? 'أقترح إضافة شخص باسم ' + suggestedName : '' });
+import { searchPersons, type NameSearchIndex } from '@/lib/arabicSearch';
+import { kinds, portrait, type Kind } from '@/lib/familyContent';
+import {
+  UserRoundPlus,
+  Baby,
+  PenLine,
+  ImagePlus,
+  CalendarDays,
+  Heart,
+  MessageCircle,
+  ShieldCheck,
+} from 'lucide-react';
+const icons = {
+  birth: Baby,
+  missing: UserRoundPlus,
+  correction: PenLine,
+  memory: ImagePlus,
+  event: CalendarDays,
+  thanks: Heart,
+  other: MessageCircle,
+};
+const prompts: Record<Kind, string> = {
+  birth: 'اسم المولود واسم الأب. لا تكتب تاريخ الميلاد الكامل أو عنوان الأسرة.',
+  missing: 'اكتب اسم الشخص واسم والده وأي تفاصيل تساعد في تحديد موضعه.',
+  correction: 'ما المعلومة المطلوب تصحيحها؟ وما الصواب؟',
+  memory: 'صف الذكرى ومن يظهر بالصورة والسنة التقريبية إن عُرفت.',
+  event: 'صف المناسبة وما تسمح الأسرة بنشره.',
+  thanks: 'اكتب تعليقك أو رسالة شكرك.',
+  other: 'كيف يمكننا تحسين الشجرة أو توثيق تاريخ العائلة؟',
+};
+export default function VisitorFeedbackModal({
+  onClose,
+  suggestedName,
+  index,
+  initial,
+}: {
+  onClose: () => void;
+  suggestedName?: string;
+  index: NameSearchIndex;
+  initial: { kind: Kind; id?: string };
+}) {
+  const [kind, setKind] = useState(initial.kind);
+  const [person, setPerson] = useState(initial.id || '');
+  const [branch, setBranch] = useState('');
+  const [query, setQuery] = useState('');
+  const [photo, setPhoto] = useState<string | null>(null);
+  const [processing, setProcessing] = useState(false);
+  const selected = index.get(person);
+  const branchId = selected?.branchId || branch;
+  const branches = useMemo(
+    () => [...index].filter(([, entry]) => entry.generation === 2 && entry.original !== 'خاص'),
+    [index]
+  );
+  const matches = useMemo(
+    () =>
+      searchPersons(query, [], index, branch)
+        .filter((id) => index.get(id)?.original !== 'خاص')
+        .slice(0, 12),
+    [index, query, branch]
+  );
+  const context = selected
+    ? [
+        kinds[kind],
+        selected.lineage,
+        'الفرع · ' + (index.get(branchId)?.original || 'الجد الأكبر'),
+        'المعرّف · ' + person,
+      ].join('\n')
+    : '';
+  const [form, setForm] = useState<VisitorFeedbackInput>({
+    name: '',
+    phone: '',
+    message: suggestedName ? 'أقترح إضافة شخص باسم ' + suggestedName : '',
+  });
   const [errors, setErrors] = useState<VisitorFeedbackErrors>({});
   const [error, setError] = useState('');
   const [sending, setSending] = useState(false);
@@ -27,7 +98,11 @@ export default function VisitorFeedbackModal({ onClose, suggestedName, context =
 
   const submit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
-    if (submittingRef.current) return;
+    if (submittingRef.current || processing) return;
+    if ((query.trim() && !selected) || (person && !selected)) {
+      setError('اختر الشخص من نتائج البحث أو امسح البحث.');
+      return;
+    }
     const result = validateVisitorFeedback(form);
     setErrors(result.errors);
     setError('');
@@ -41,7 +116,12 @@ export default function VisitorFeedbackModal({ onClose, suggestedName, context =
     submittingRef.current = true;
     setSending(true);
     try {
-      await submitVisitorFeedback(context ? {...result.value,message:context+'\n'+result.value.message} : result.value);
+      await submitVisitorFeedback(result.value, {
+        kind,
+        person_id: person || null,
+        branch_id: branchId || null,
+        photo,
+      });
       setForm({ name: '', phone: '', message: '' });
       setSent(true);
     } catch (submissionError) {
@@ -57,7 +137,7 @@ export default function VisitorFeedbackModal({ onClose, suggestedName, context =
   };
 
   return (
-    <FeedbackDialog title="تقديم مقترح أو تعليق" onClose={onClose} busy={sending}>
+    <FeedbackDialog title="ساهم في توثيق العائلة" onClose={onClose} busy={sending}>
       {sent ? (
         <div className="space-y-5">
           <div
@@ -65,7 +145,7 @@ export default function VisitorFeedbackModal({ onClose, suggestedName, context =
             aria-live="polite"
             className="rounded-xl border border-primary bg-primary/10 p-5 text-foreground"
           >
-            <p className="font-bold text-lg mb-2">تم إرسال رسالتك بنجاح.</p>
+            <p className="font-bold text-lg mb-2">شكرًا لك، وصلنا طلبك وسنراجعه.</p>
             <p className="text-sm leading-7">
               شكرًا لمشاركتك. وصلت رسالتك إلى صندوق المسؤول الخاص للمراجعة.
             </p>
@@ -80,10 +160,135 @@ export default function VisitorFeedbackModal({ onClose, suggestedName, context =
         </div>
       ) : (
         <form ref={formRef} onSubmit={submit} noValidate className="space-y-4" aria-busy={sending}>
-          {context && <p className="correction-info">{context}</p>}
-          <p id="feedback-privacy" className="text-sm text-muted-foreground leading-7">
-            بياناتك ورسالتك خاصة بالموقع والمسؤول، ولا تظهر للزوار.
-          </p>
+          <fieldset disabled={sending || processing} className="contribution">
+            <legend>ما الذي تودّ مشاركته؟</legend>
+            <div className="kinds">
+              {(Object.keys(kinds) as Kind[]).map((key) => {
+                const Icon = icons[key];
+                return (
+                  <button
+                    type="button"
+                    key={key}
+                    aria-pressed={kind === key}
+                    onClick={() => {
+                      setKind(key);
+                      if (key !== 'memory') setPhoto(null);
+                      setError('');
+                    }}
+                  >
+                    <Icon size={18} />
+                    {kinds[key]}
+                  </button>
+                );
+              })}
+            </div>
+            <p id="feedback-privacy">
+              <ShieldCheck size={21} />
+              رقمك خاص بالإدارة. لا تُنشر إلا صياغة تراجعها الإدارة بإذن أصحاب الشأن.
+            </p>
+            {context ? (
+              <div className="correction-info">
+                {context}
+                <button
+                  type="button"
+                  onClick={() => {
+                    setPerson('');
+                    setQuery('');
+                    setBranch('');
+                  }}
+                >
+                  تغيير الشخص
+                </button>
+              </div>
+            ) : (
+              <>
+                <label>
+                  الفرع الرئيسي (اختياري)
+                  <select
+                    className="custom-select"
+                    value={branch}
+                    onChange={(e) => setBranch(e.target.value)}
+                  >
+                    <option value="">كل الفروع</option>
+                    {branches.map(([id, p]) => (
+                      <option key={id} value={id}>
+                        {p.original} حويت
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                <label>
+                  {kind === 'birth' || kind === 'missing' ? 'الأب في الشجرة' : 'الشخص المقصود'}{' '}
+                  (اختياري)
+                  <input
+                    type="search"
+                    className="custom-input"
+                    maxLength={180}
+                    placeholder="اكتب الاسم ثم اختر البطاقة"
+                    value={query}
+                    onChange={(e) => setQuery(e.target.value)}
+                  />
+                </label>
+                {query.trim() && (
+                  <div className="match-options">
+                    {matches.length
+                      ? matches.map((id) => (
+                          <button
+                            type="button"
+                            key={id}
+                            onClick={() => {
+                              setPerson(id);
+                              setQuery('');
+                              setError('');
+                            }}
+                          >
+                            {index.get(id)?.lineage} · <bdi>{id}</bdi>
+                          </button>
+                        ))
+                      : 'لم نجد اسمًا مطابقًا. يمكنك مسح البحث للإرسال دون ربط.'}
+                  </div>
+                )}
+              </>
+            )}
+            {kind === 'memory' && (
+              <label>
+                صورة اختيارية · حتى 5 ميجابايت
+                <small>أرفق فقط صورة تملك إذن مشاركتها، مع إذن ولي الأمر للأطفال.</small>
+                <span className="photo-picker">
+                  {photo ? 'استبدال الصورة' : 'اختر صورة من جهازك'}
+                  <input
+                    type="file"
+                    accept="image/jpeg,image/png,image/webp"
+                    onChange={async (e) => {
+                      const file = e.target.files?.[0];
+                      e.target.value = '';
+                      if (!file) return;
+                      setProcessing(true);
+                      setPhoto(null);
+                      setError('');
+                      try {
+                        setPhoto(await portrait(file));
+                      } catch {
+                        setError(
+                          'تعذّرت قراءة الصورة. اختر JPEG أو PNG أو WebP أصغر من 5 ميجابايت.'
+                        );
+                      } finally {
+                        setProcessing(false);
+                      }
+                    }}
+                  />
+                </span>
+                {processing
+                  ? 'جارٍ تجهيز الصورة…'
+                  : photo && <img src={photo} alt="معاينة المرفق" />}
+              </label>
+            )}
+            {photo && (
+              <button type="button" onClick={() => setPhoto(null)}>
+                إزالة المرفق
+              </button>
+            )}
+          </fieldset>
           <div>
             <label htmlFor="feedback-name" className="settings-label">
               اسم الزائر *
@@ -91,7 +296,7 @@ export default function VisitorFeedbackModal({ onClose, suggestedName, context =
             <input
               id="feedback-name"
               name="name"
-              data-dialog-autofocus
+
               autoComplete="name"
               required
               maxLength={FEEDBACK_LIMITS.name}
@@ -110,7 +315,7 @@ export default function VisitorFeedbackModal({ onClose, suggestedName, context =
           </div>
           <div>
             <label htmlFor="feedback-phone" className="settings-label">
-              رقم الهاتف *
+              رقم الهاتف (اختياري)
             </label>
             <input
               id="feedback-phone"
@@ -119,7 +324,6 @@ export default function VisitorFeedbackModal({ onClose, suggestedName, context =
               inputMode="tel"
               autoComplete="tel"
               dir="ltr"
-              required
               maxLength={FEEDBACK_LIMITS.phone}
               value={form.phone}
               onChange={(event) => update('phone', event.target.value)}
@@ -143,7 +347,8 @@ export default function VisitorFeedbackModal({ onClose, suggestedName, context =
               name="message"
               required
               rows={5}
-              maxLength={Math.max(0,FEEDBACK_LIMITS.message-(context ? context.length+1 : 0))}
+              maxLength={FEEDBACK_LIMITS.message}
+              placeholder={prompts[kind]}
               value={form.message}
               onChange={(event) => update('message', event.target.value)}
               disabled={sending}
@@ -167,10 +372,10 @@ export default function VisitorFeedbackModal({ onClose, suggestedName, context =
           )}
           <button
             type="submit"
-            disabled={sending}
+            disabled={sending || processing}
             className="btn-base btn-primary min-h-11 w-full justify-center disabled:opacity-60"
           >
-            {sending ? 'جارٍ الإرسال…' : 'إرسال الرسالة'}
+            {sending ? 'جارٍ الإرسال…' : 'إرسال للمراجعة'}
           </button>
         </form>
       )}

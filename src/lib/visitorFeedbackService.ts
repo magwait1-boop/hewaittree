@@ -4,31 +4,55 @@ import {
   type VisitorFeedbackInput,
 } from '@/lib/visitorFeedbackValidation';
 
-export interface VisitorFeedback extends VisitorFeedbackInput {
+import type { Contribution } from './familyContent';
+export interface VisitorFeedback extends Omit<VisitorFeedbackInput, 'phone'>, Contribution {
+  phone: string | null;
+  approved_at: string | null;
+  section: string | null;
+  headline: string | null;
+  story: string | null;
+  show_photo?: boolean;
   id: string;
   created_at: string;
   status: 'new' | 'reviewed';
 }
 
 export const FEEDBACK_PAGE_SIZE = 25;
-const FEEDBACK_FIELDS = 'id,name,phone,message,status,created_at';
+const FEEDBACK_FIELDS =
+  'id,name,phone,message,status,created_at,kind,person_id,branch_id,photo,approved_at,section,headline,story';
 
 export function feedbackErrorMessage(error: unknown): string {
   const code =
     typeof error === 'object' && error !== null && 'code' in error ? String(error.code) : '';
-  if (code === 'PT429') return 'وصلت رسالة مماثلة أو تكرّر الإرسال. يرجى الانتظار قبل المحاولة مجددًا.';
+  if (code === '23514') return 'تعذّر قبول البيانات. تحقّق من الارتباط بالشخص والفرع وشروط الخصوصية.';
+  if (code === 'PT429')
+    return 'وصلت رسالة مماثلة أو تكرّر الإرسال. يرجى الانتظار قبل المحاولة مجددًا.';
   if (code === '42P01' || code === 'PGRST205' || code === 'PGRST204') {
     return 'خدمة الرسائل غير مفعلة حاليًا. يرجى المحاولة لاحقًا.';
   }
   return 'تعذر إتمام العملية. تحقق من اتصالك بالإنترنت وحاول مرة أخرى.';
 }
 
-export async function submitVisitorFeedback(input: VisitorFeedbackInput): Promise<void> {
+export async function submitVisitorFeedback(
+  input: VisitorFeedbackInput,
+  details?: Contribution
+): Promise<void> {
   const result = validateVisitorFeedback(input);
   if (!result.valid) throw new Error(Object.values(result.errors)[0]);
 
   // Do not request a returned row: visitors have INSERT permission only.
-  const { error } = await createClient('inbox').from('visitor_feedback').insert(result.value);
+  const { error } = await createClient('inbox')
+    .from('visitor_feedback')
+    .insert({
+      ...result.value,
+      phone: result.value.phone || null,
+      ...(details && {
+        kind: details.kind,
+        person_id: details.person_id,
+        branch_id: details.branch_id,
+        photo: details.kind === 'memory' ? details.photo : null,
+      }),
+    });
   if (error) throw new Error(feedbackErrorMessage(error));
 }
 

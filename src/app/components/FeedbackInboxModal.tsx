@@ -1,4 +1,5 @@
 'use client';
+import ContentReview from './ContentReview';
 
 import { useEffect, useState, type FormEvent } from 'react';
 import FeedbackDialog from './FeedbackDialog';
@@ -261,7 +262,7 @@ export default function FeedbackInboxModal({ onClose }: { onClose: () => void })
                     <p>
                       الهاتف:{' '}
                       <bdi dir="ltr" className="text-foreground">
-                        {message.phone}
+                        {message.phone || "غير مرفق"}
                       </bdi>
                     </p>
                     <time dateTime={message.created_at}>
@@ -273,6 +274,7 @@ export default function FeedbackInboxModal({ onClose }: { onClose: () => void })
                   <p className="whitespace-pre-wrap break-words text-sm leading-7">
                     {message.message}
                   </p>
+                  <ContentReview key={message.id} message={message} onChange={()=>setRefreshVersion(v=>v+1)}/>
                   {message.status === 'new' && (
                     <button
                       type="button"

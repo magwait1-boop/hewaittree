@@ -31,7 +31,7 @@ export default function FeedbackDialog({
     const focusable = () =>
       Array.from(
         panel?.querySelectorAll<HTMLElement>(
-          'button:not([disabled]), input:not([disabled]), textarea:not([disabled]), a[href], [tabindex="0"]'
+          'button:not([disabled]), input:not([disabled]), textarea:not([disabled]), select:not([disabled]), a[href], [tabindex="0"]'
         ) ?? []
       ).filter((element) => element.getClientRects().length > 0);
     (panel?.querySelector<HTMLElement>('[data-dialog-autofocus]') ?? panel)?.focus();

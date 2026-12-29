@@ -1,6 +1,8 @@
 'use client';
+import ShareLinks from './ShareLinks';
+import { branchHash,readBranch,type Kind } from '@/lib/familyContent';
 import Welcome from './Welcome';
-import { correctionContext, readPersonHash, personHash } from '@/lib/heritage';
+import { readPersonHash, personHash } from '@/lib/heritage';
 import React, { Component, type ErrorInfo, type ReactNode, useState, useEffect, useCallback, useRef, useMemo } from 'react';
 import dynamic from 'next/dynamic';
 import { flushSync } from 'react-dom';
@@ -33,6 +35,7 @@ const AdminModal = dynamic(() => import('./AdminModal'), { ssr: false });
 const EdgeStyleModal = dynamic(() => import('./EdgeStyleModal'), { ssr: false });
 const NodeModal = dynamic(() => import('./NodeModal'), { ssr: false });
 const VisitorFeedbackModal = dynamic(() => import('./VisitorFeedbackModal'), { ssr: false });
+const FamilyJournal = dynamic(()=>import('./FamilyJournal'),{ssr:false});
 const AuthModal = dynamic(() => import('./AuthModal'), { ssr: false });
 const TreeCanvas = dynamic(() => import('./TreeCanvas'), { ssr: false });
 
@@ -87,7 +90,8 @@ class CanvasErrorBoundary extends Component<CanvasErrorBoundaryProps, CanvasErro
 export default function FamilyTreeClient({ initialTree = false }: { initialTree?: boolean }) {
   const [tree, setTree] = useState(initialTree);
   const [linkedId,setLinkedId] = useState('');
-  const [context,setContext] = useState('');
+  const [target,setTarget] = useState<{id?:string;kind:Kind}>({kind:'other'});
+  const [sharedBranch,setSharedBranch] = useState(false);
   const [persons, setPersons] = useState<Person[]>([]);
   const [settings, setSettings] = useState<AppSettings>(DEFAULT_SETTINGS);
   const [view, setView] = useState<ViewState>({ x: 0, y: 0, scale: 0.18 });
@@ -677,7 +681,8 @@ export default function FamilyTreeClient({ initialTree = false }: { initialTree?
   useEffect(() => {
     const route = () => {
       const hash = window.location.hash;
-      const id = readPersonHash(hash);
+      const id = readPersonHash(hash) || readBranch(hash);
+      setSharedBranch(!!readBranch(hash));
       const inTree = hash === '#tree' || !!id || (!hash && initialTree);
       setTree(inTree);
       if (!inTree) initialFitDone.current = false;
@@ -689,7 +694,7 @@ export default function FamilyTreeClient({ initialTree = false }: { initialTree?
           const home = document.getElementById('home');
           if (home)
             home.scrollTop =
-              hash === '#branches' ? document.getElementById('branches')?.offsetTop || 0 : 0;
+              ['#branches','#journal'].includes(hash) ? document.getElementById(hash.slice(1))?.offsetTop || 0 : 0;
         });
         setSearchQuery('');
         setGeneration(0);
@@ -703,10 +708,10 @@ export default function FamilyTreeClient({ initialTree = false }: { initialTree?
 
   useEffect(() => {
     if (!linkedId || !hasMeasuredCanvas || !persons.length || isLoadingData) return;
-    if (personMap.has(linkedId)) handleNodeClick(linkedId);
+    if (personMap.has(linkedId) && (!sharedBranch || nameIndex.get(linkedId)?.generation===2)) handleNodeClick(linkedId);
     else toast.error('تعذّر العثور على هذه البطاقة');
     setLinkedId('');
-  }, [linkedId, hasMeasuredCanvas, persons, isLoadingData, personMap, handleNodeClick]);
+  }, [linkedId, sharedBranch, nameIndex, hasMeasuredCanvas, persons, isLoadingData, personMap, handleNodeClick]);
 
   const enterTree = () => {
     if (!tree) {
@@ -716,11 +721,14 @@ export default function FamilyTreeClient({ initialTree = false }: { initialTree?
       setTree(true);
     }
   };
-  const contribute = () => {
+  const openContribution = (kind:Kind,id?:string) => {
+    setTarget({kind,id});
+    closePersonDetails();
     setSuggestedName('');
     setResultsOpen(false);
     setShowFeedbackModal(true);
   };
+  const contribute = () => openContribution('other');
   const results = resultsOpen && !isLoadingData && persons.length > 0 && (
     <SearchResults
       key={JSON.stringify([searchQuery, branch, generation])}
@@ -743,6 +751,7 @@ export default function FamilyTreeClient({ initialTree = false }: { initialTree?
         else centerOnNode(id);
       }}
       suggest={() => {
+        setTarget({kind:'missing'});
         setSuggestedName(searchQuery.trim());
         setResultsOpen(false);
         setShowFeedbackModal(true);
@@ -789,6 +798,8 @@ export default function FamilyTreeClient({ initialTree = false }: { initialTree?
 
       {/* Toolbar */}
       {!tree && <Welcome branchColor={getGenerationOverride(settings,2)?.color} people={persons} index={nameIndex} failed={loadFailed || (!isLoadingData && !persons.length)} query={searchQuery}
+        shareBranch={id=><ShareLinks hash={branchHash(id)} label="مشاركة الفرع"/>}
+        journal={<FamilyJournal onAdd={openContribution}/>}
         search={handleSearch} results={results} contribute={contribute}
         explore={id=>{enterTree();handleSearch('');handleNodeClick(id)}}/>}
       {tree && <TreeToolbar
@@ -857,9 +868,10 @@ export default function FamilyTreeClient({ initialTree = false }: { initialTree?
         childrenMap={childrenMap}
         currentUser={currentUser}
         onClose={closePersonDetails}
-        shareHash={sidebarNodeId ? personHash(sidebarNodeId) : undefined}
         fullName={nameIndex.get(sidebarNodeId || '')?.lineage}
-        onCorrect={id=>{setContext(correctionContext(id,nameIndex));closePersonDetails();contribute()}}
+        social={sidebarNodeId && personMap.get(sidebarNodeId)?.name!=='خاص' ? <ShareLinks quickCopy hash={personHash(sidebarNodeId)} label="مشاركة البطاقة"/>:null}
+        onMemory={id=>openContribution('memory',id)}
+        onCorrect={id=>openContribution('correction',id)}
         onEdit={(id) => {
           if (!permissions.can_edit) return;
           const p = personMap.get(id);
@@ -878,7 +890,7 @@ export default function FamilyTreeClient({ initialTree = false }: { initialTree?
       }} minZoom={minZoom} zoom={view.scale} onZoomChange={handleZoomChange} onFit={()=>{handleSearch('');handleFitToView()}} />}
 
       {/* Modals */}
-      {showFeedbackModal && <VisitorFeedbackModal context={context} suggestedName={suggestedName} onClose={() => {setContext('');setShowFeedbackModal(false)}} />}
+      {showFeedbackModal && <VisitorFeedbackModal index={nameIndex} initial={target} suggestedName={suggestedName} onClose={()=>setShowFeedbackModal(false)} />}
       {showAuthModal && (
         <AuthModal
           onLogin={handleLogin}

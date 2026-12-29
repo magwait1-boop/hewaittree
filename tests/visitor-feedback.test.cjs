@@ -23,7 +23,7 @@ test('Arabic and Persian phone digits and international prefixes normalize corre
 });
 
 test('missing and malformed values reject before submission', () => {
-  assert.deepEqual(Object.keys(validation.validateVisitorFeedback({ name: ' ', phone: '', message: '\n' }).errors), ['name', 'phone', 'message']);
+  assert.deepEqual(Object.keys(validation.validateVisitorFeedback({ name: ' ', phone: '', message: '\n' }).errors), ['name', 'message']);
   for (const phone of ['abc1234567', '12+345678', '123456', '1234567890123456', '+12.3/45678']) {
     assert.equal(validation.validateVisitorFeedback({ ...input, phone }).valid, false);
   }
@@ -97,4 +97,36 @@ test('reviewing messages updates status only and detects revoked permissions', a
   assert.deepEqual(calls.find(call => call[0] === 'eq'), ['eq', 'id', 'message-id']);
   const revoked = fixture({ data: null, error: null });
   await assert.rejects(revoked.service.markVisitorFeedbackReviewed('message-id'), /صلاحية حسابك/);
+});
+
+test('empty phone is null and only allowed contribution fields can be submitted', async () => {
+  const { service,calls }=fixture({error:null});
+  await service.submitVisitorFeedback({...input,phone:'  '},{
+    kind:'birth',person_id:'p',branch_id:'b',photo:'discard',approved_at:'bad',status:'reviewed'
+  });
+  assert.deepEqual(calls[1],['insert',{...input,phone:null,kind:'birth',person_id:'p',branch_id:'b',photo:null}]);
+  assert.equal(validation.validateVisitorFeedback({...input,phone:'---'}).valid,false);
+});
+
+const content=loadTs('src/lib/familyContent.ts');
+test('seven contribution types and six moderated categories are available',()=>{
+  assert.deepEqual(Object.keys(content.kinds),['birth','missing','correction','memory','event','thanks','other']);
+  assert.deepEqual(Object.keys(content.sections),['figures','history','memories','events','updates','thanks']);
+});
+test('social targets retain the exact ID but no search params or name',()=>{
+  const id='فرع #4/ ?&+';
+  const hash=content.branchHash(id);
+  assert.equal(content.readBranch(hash),id);
+  assert.equal(content.readBranch('#branch=%GG'),'');
+  assert.equal(content.readBranch('#person=4'),'');
+  const links=content.shareLinks('https://local.invalid/?private=query#home',hash);
+  assert.equal(links.url,'https://local.invalid/tree'+hash);
+  assert.equal(new URL(links.facebook).searchParams.get('u'),links.url);
+  assert.ok(new URL(links.whatsapp).searchParams.get('text').endsWith(links.url));
+  assert.ok(!JSON.stringify(links).includes('private'));
+});
+test('untrusted MIME and oversized photo rejected before decoding',async()=>{
+  for(const file of [{type:'image/svg+xml',size:12},{type:'image/webp',size:6*1024*1024}]){
+    await assert.rejects(content.portrait(file),/JPEG/);
+  }
 });

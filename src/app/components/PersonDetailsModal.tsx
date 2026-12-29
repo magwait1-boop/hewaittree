@@ -17,7 +17,7 @@ export default function PersonDetailsModal({ isOpen, ...details }: Props) {
     if (!isOpen || !person) return;
     panelRef.current?.querySelector<HTMLButtonElement>('button[data-details-close]')?.focus({ preventScroll: true });
     const handleKeyDown = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') onClose();
+      if (event.key === 'Escape' && !document.querySelector('.share-panel')) onClose();
     };
     document.addEventListener('keydown', handleKeyDown);
     return () => document.removeEventListener('keydown', handleKeyDown);

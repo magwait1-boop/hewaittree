@@ -1,6 +1,5 @@
 'use client';
-import { Copy, Share2, PenLine, X } from 'lucide-react';
-import { toast } from 'sonner';
+import { PenLine, X } from 'lucide-react';
 import React, { useMemo } from 'react';
 import type { Person } from '@/lib/familyData';
 import { mainBranchOf, getGeneration, getLineage, getTotalDescendants } from '@/lib/familyData';
@@ -21,7 +20,8 @@ interface Props {
   onCenterNode: (id: string) => void;
   fullName?: string;
   onCorrect?: (id:string)=>void;
-  shareHash?: string;
+  social?: React.ReactNode;
+  onMemory?:(id:string)=>void;
   compact?: boolean;
   titleId?: string;
 }
@@ -35,7 +35,7 @@ const BRANCH_COLORS: Record<string, string> = {
 export default function TreeSidebar({
   nodeId, personMap, childrenMap, currentUser,
   onClose, onEdit, onAddChild, onDelete, onSelectDescendants, onCenterNode,
-  fullName, onCorrect, shareHash, compact = false, titleId,
+  social,onMemory,fullName, onCorrect, compact = false, titleId,
 }: Props) {
   const person = nodeId ? personMap.get(nodeId) : null;
 
@@ -79,21 +79,6 @@ export default function TreeSidebar({
 
   const mainBranch = mainBranchOf(person.id, personMap);
   const father = personMap.get(person.fatherId);
-  const share = async (native:boolean) => {
-    const url = new URL(window.location.href);
-    if (url.protocol === 'https:' || url.protocol === 'http:') url.pathname = '/tree';
-    url.search = '';
-    url.hash = shareHash || '';
-    try {
-      if (native && navigator.share) await navigator.share({title:'شجرة عائلة آل حويت',url:url.href});
-      else {
-        await navigator.clipboard.writeText(url.href);
-        toast.success('تم نسخ رابط البطاقة');
-      }
-    } catch(error) {
-      if ((error as Error).name !== 'AbortError') window.prompt('انسخ رابط البطاقة',url.href);
-    }
-  };
   const branchColor = BRANCH_COLORS[person.branch] || '#94a3b8';
 
   return (
@@ -145,8 +130,8 @@ export default function TreeSidebar({
       <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain scrollbar-thin p-4 space-y-3">
         <h3 className="person-full">{fullName || person.name}</h3>
         <div className="profile-tools">
-          <button onClick={()=>share(true)}><Share2 size={18}/>مشاركة</button>
-          <button onClick={()=>share(false)}><Copy size={18}/>نسخ الرابط</button>
+          {social}
+          {onMemory && <button style={{gridColumn:'1/-1'}} onClick={()=>onMemory(person.id)}>أضف صورة أو ذكرى</button>}
           {onCorrect && <button onClick={()=>onCorrect(person.id)}><PenLine size={18}/>صحح أو أضف معلومة عن هذا الشخص</button>}
         </div>
         {father && <button className="father-link" onClick={()=>onCenterNode(father.id)}>الأب · {father.name} ←</button>}

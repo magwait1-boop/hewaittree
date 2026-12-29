@@ -334,6 +334,64 @@ test('isolated PostgreSQL security and data integrity', async (t) => {
       for (let i = 1; i < 5; i++) await submit(i);
       await assert.rejects(submit(5), { code: 'PT429' });
     });
+    await t.test('family submissions without phone stay private and retain throttling', async () => {
+      await as('owner');
+      await sql('insert into feedback_admins(user_id) values($1)',[uid('admin')]);
+      await as('admin');
+      assert.equal((await load([node('sa','r'),node('sb','r'),node('sd','sa')],false)).inserted,3);
+      await as('guest');
+      const send=(person,branch)=>sql("insert into visitor_feedback(name,message,kind,person_id,branch_id) values('QA name','private body','correction',$1,$2)",[person,branch]);
+      for(const pair of [['missing','sa'],['sd','sb'],['sd','sd']]) await assert.rejects(send(...pair),{code:'23514'});
+      await assert.rejects(sql("insert into visitor_feedback(name,message,kind,photo) values('QA','test image','memory','javascript:bad')"),{code:'23514'});
+      await send('sd','sa');
+      await assert.rejects(send('sd','sa'),{code:'PT429'});
+      await assert.rejects(sql("insert into visitor_feedback(name,message,approved_at) values('QA','bypass',now())"),{code:'42501'});
+      assert.deepEqual(await sql('select * from family_content'),[]);
+    });
+    await t.test('only allowlisted editors publish reviewed copy, withdraw or hide when redacted', async()=>{
+      await as('owner');
+      const {id,phone}=await one("select id,phone from visitor_feedback where person_id='sd'");
+      assert.equal(phone,null);
+      const review=(allow,remove=false,title='Public title')=>sql("select review_family_content($1,'history',$2,'Public text',null,$3,$4)",[id,title,allow,remove]);
+      await as('other');
+      await assert.rejects(review(true),{code:'42501'});
+      await as('admin');
+      await assert.rejects(review(false),{code:'23514'});
+      await assert.rejects(review(true,false,'00000000'),{code:'23514'});
+      await review(true);
+      await as('guest');
+      const post=await one('select * from family_content');
+      assert.equal(post.story,'Public text');
+      assert.equal(post.branch_id,'sa');
+      for(const k of ['name','phone','message','photo','approved_by'])assert.ok(!(k in post));
+      await as('owner');
+      await sql("insert into tree_redactions values('sd')");
+      assert.deepEqual(await sql('select * from family_content'),[]);
+      await sql("delete from tree_redactions where person_id='sd'");
+      await as('admin');
+      await review(false,true);
+      assert.deepEqual(await sql('select * from family_content'),[]);
+    });
+    await t.test('only the approved image derivative is visible, never the private attachment',async()=>{
+      const raw='data:image/jpeg;base64,/9j'+ 'A'.repeat(32);
+      const clean='data:image/jpeg;base64,/9j'+ 'B'.repeat(32);
+      await as('guest');
+      await sql("insert into visitor_feedback(name,message,kind,photo) values('QA','private image','memory',$1)",[raw]);
+      assert.deepEqual(await sql('select * from family_content'),[]);
+      await as('admin');
+      const {id}=await one("select id from visitor_feedback where message='private image'");
+      const review=(image)=>sql("select review_family_content($1,'memories','Image','Test title',$2,true,false)",[id,image]);
+      await review(null);
+      assert.equal((await one('select image from family_content')).image,null);
+      await assert.rejects(review('https://invalid.test'),{code:'23514'});
+      await review(clean);
+      await as('guest');
+      const post=await one('select * from family_content');
+      assert.equal(post.image,clean);
+      assert.equal(post.show_photo,true);
+      assert.ok(!JSON.stringify(post).includes(raw));
+      await assert.rejects(sql("update family_content set story='updated'"),{code:'42501'});
+    });
   } finally {
     await db.close();
   }

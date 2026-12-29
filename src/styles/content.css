@@ -1,0 +1,331 @@
+/* Family journal and private contributions share the phase-five palette. */
+.family-tree .mast nav {
+  gap: clamp(13px, 1.65vw, 34px);
+}
+.branch-grid article {
+  display: flex;
+  flex-direction: column;
+  background: var(--paper);
+  border: 1px solid var(--line);
+  border-radius: 18px;
+  overflow: hidden;
+}
+.branch-grid article > button:first-child {
+  border-width: 4px 0 0;
+  border-bottom-left-radius: 0;
+  border-bottom-right-radius: 0;
+  flex: 1;
+}
+.branch-grid .share-open,
+.share-panel a,
+.share-panel button,
+.journal-body :is(a, button),
+.kinds button,
+.match-options button,
+.journal-nav button {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  justify-content: center;
+  min-height: 46px;
+  font-weight: 700;
+  color: var(--pine);
+  font-size: 16px;
+}
+.branch-grid .share-open {
+  background: var(--wash);
+  border: none;
+  border-radius: 0;
+  padding: 8px 2px;
+  font-size: 15px;
+}
+.branch-grid .share-open svg {
+  margin: 0;
+}
+.share-panel {
+  display: grid;
+  gap: 12px;
+  line-height: 1.9;
+  color: var(--sub);
+}
+.share-panel :is(a, button) {
+  border: 1px solid var(--line);
+  border-radius: 12px;
+}
+.share-panel a:first-of-type {
+  background: #10634b;
+  color: white;
+}
+.share-panel a:nth-of-type(2) {
+  background: #23569a;
+  color: white;
+}
+.journal {
+  padding-top: 56px;
+}
+.journal-nav {
+  display: grid;
+  grid-template-columns: repeat(6, 1fr);
+  gap: 10px;
+}
+.journal-nav button,
+.kinds button,
+.match-options button {
+  padding: 12px 6px;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  background: var(--paper);
+  line-height: 1.55;
+}
+.journal-nav button {
+  flex-direction: column;
+  min-height: 105px;
+  text-wrap: balance;
+}
+.journal-nav svg {
+  color: var(--gold);
+  stroke-width: 1.6;
+  width: 28px;
+  height: 28px;
+}
+.journal-nav button[aria-pressed='true'],
+.kinds button[aria-pressed='true'],
+.journal-body .journal-top button {
+  background: #115441;
+  border-color: #115441;
+  color: white;
+}
+.journal-nav [aria-pressed='true'] svg {
+  color: #ffdc94;
+}
+.journal-body {
+  margin-top: 16px;
+  background: var(--paper);
+  border: 1px solid var(--line);
+  border-radius: 20px;
+  padding: 26px;
+  text-align: right;
+  line-height: 1.85;
+  overflow-wrap: anywhere;
+}
+.journal-body > p {
+  color: var(--sub);
+  margin-top: 14px;
+}
+.journal-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.journal-top h3 {
+  font:
+    700 28px/1.5 Amiri,
+    serif;
+}
+.journal-body :is(a, button) {
+  display: inline-flex;
+  border-radius: 12px;
+  padding: 6px 14px;
+  background: var(--wash);
+  margin: 6px 0 0 6px;
+}
+.stories {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 16px;
+}
+.stories article {
+  padding-top: 18px;
+  margin-top: 16px;
+  border-top: 1px solid var(--line);
+}
+.stories h3 {
+  font-size: 21px;
+  font-weight: bold;
+}
+.stories time {
+  font-size: 14px;
+  color: var(--sub);
+}
+.stories p {
+  white-space: pre-wrap;
+}
+.stories img,
+.publication img,
+.contribution img {
+  max-height: 340px;
+  max-width: 100%;
+  border-radius: 14px;
+  margin: 12px auto;
+  object-fit: contain;
+}
+.family-tree .glass-modal:has(.contribution) {
+  max-width: 620px;
+}
+.glass-modal:has(.contribution) h2,
+.glass-modal:has(.share-panel) h2 {
+  font:
+    700 27px/1.5 Amiri,
+    serif;
+  color: var(--pine);
+}
+.contribution {
+  min-width: 0;
+}
+.contribution legend {
+  font-weight: 700;
+  color: var(--sub);
+  padding-bottom: 10px;
+}
+.kinds {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 7px;
+}
+.kinds button {
+  justify-content: start;
+  padding: 10px 12px;
+}
+.kinds button:last-child {
+  grid-column: 1/-1;
+}
+.kinds svg {
+  flex-shrink: 0;
+}
+.contribution label,
+.publication label {
+  display: block;
+  margin-top: 12px;
+  font-weight: 600;
+  line-height: 1.7;
+}
+.contribution :is(select, input),
+.publication :is(input:not([type='checkbox']), textarea, select) {
+  display: block;
+  margin-top: 5px;
+  width: 100%;
+  min-height: 45px;
+}
+.contribution small {
+  display: block;
+  color: var(--sub);
+}
+.photo-picker {
+  display: block;
+  position: relative;
+  margin-top: 8px;
+  background: var(--wash);
+  color: var(--pine);
+  text-align: center;
+  padding: 12px;
+  border: 1px dashed var(--pine);
+  border-radius: 12px;
+  overflow: hidden;
+}
+.photo-picker input[type='file'] {
+  position: absolute;
+  inset: 0;
+  margin: 0;
+  opacity: 0;
+  cursor: pointer;
+  height: 100%;
+}
+.photo-picker:focus-within {
+  outline: 3px solid var(--gold);
+}
+.contribution #feedback-privacy {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 14px;
+  border-radius: 12px;
+  background: var(--wash);
+  color: var(--pine);
+  padding: 12px;
+  font-size: 15px;
+  line-height: 1.65;
+}
+.contribution #feedback-privacy svg {
+  flex-shrink: 0;
+}
+.match-options {
+  max-height: 175px;
+  overflow: auto;
+}
+.match-options button {
+  display: block;
+  width: 100%;
+  text-align: right;
+  overflow-wrap: anywhere;
+}
+.contribution .correction-info {
+  margin-top: 10px;
+  border-inline-start: 3px solid var(--gold);
+}
+.correction-info button {
+  display: block;
+  text-decoration: underline;
+  min-height: 44px;
+  font-weight: bold;
+  color: var(--pine);
+}
+.publication {
+  padding: 12px 0;
+  border-top: 1px solid var(--border);
+  margin-top: 14px;
+  overflow-wrap: anywhere;
+}
+.publication summary {
+  cursor: pointer;
+  font-weight: bold;
+  min-height: 44px;
+  color: var(--primary);
+  padding-block: 10px;
+}
+.publication button {
+  margin-top: 10px;
+}
+@media (max-width: 980px) {
+  .journal-nav {
+    grid-template-columns: repeat(3, 1fr);
+  }
+}
+@media (max-width: 640px) {
+  .journal-nav {
+    grid-template-columns: 1fr 1fr;
+    gap: 7px;
+  }
+  .journal-nav button {
+    min-height: 84px;
+    padding: 8px;
+    font-size: 15px;
+  }
+  .journal-nav svg {
+    width: 22px;
+    height: 22px;
+  }
+  .journal-body {
+    padding: 16px;
+  }
+  .journal-top h3 {
+    font-size: 24px;
+  }
+  .stories {
+    grid-template-columns: 1fr;
+  }
+  .family-tree .glass-modal:has(.contribution) {
+    padding: 16px;
+    margin-inline: 10px;
+    width: calc(100% - 20px);
+  }
+  .kinds button {
+    font-size: 15px;
+    padding: 8px;
+    gap: 5px;
+  }
+  .glass-modal:has(.contribution) h2 {
+    font-size: 23px;
+  }
+}

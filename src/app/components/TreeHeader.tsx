@@ -57,6 +57,7 @@ export default function TreeHeader({
             شجرة العائلة
           </a>
           <a href="#branches">فروع العائلة</a>
+          <a href="#journal">ذاكرة العائلة</a>
           <Link href="/about" prefetch={false}>
             عن العائلة
           </Link>

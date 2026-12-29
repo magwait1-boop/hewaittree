@@ -42,7 +42,10 @@ export function validateVisitorFeedback(input: VisitorFeedbackInput): {
   ) {
     errors.name = 'أدخل اسمًا صحيحًا من حرفين إلى ١٠٠ حرف.';
   }
-  if (input.phone.length > FEEDBACK_LIMITS.phone || !/^\+?[0-9]{7,15}$/.test(value.phone)) {
+  if (
+    input.phone.length > FEEDBACK_LIMITS.phone ||
+    (input.phone.trim() !== '' && !/^\+?[0-9]{7,15}$/.test(value.phone))
+  ) {
     errors.phone = 'أدخل رقم هاتف صحيحًا من ٧ إلى ١٥ رقمًا، مع رمز الدولة عند الحاجة.';
   }
   if (
