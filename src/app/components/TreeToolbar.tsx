@@ -8,6 +8,8 @@ interface Props {
   persons: Person[];
   currentUser: CurrentUser | null;
   pendingCount: number;
+  resultsOpen: boolean;
+  onShowResults: () => void;
   searchQuery: string;
   searchMatches: string[];
   searchIndex: number;
@@ -23,7 +25,7 @@ interface Props {
 
 export default function TreeToolbar({
   persons, currentUser, pendingCount,
-  searchQuery, searchMatches, searchIndex, onSearch, onNavigateSearch,
+  resultsOpen, onShowResults, searchQuery, searchMatches, searchIndex, onSearch, onNavigateSearch,
   onAddPerson, onOpenAdmin,
   onOpenSettings, onPrint, cardsFrozen, onToggleCardsFrozen,
 }: Props) {
@@ -45,7 +47,7 @@ export default function TreeToolbar({
       <form
         role="search"
         className="w-full min-w-0 px-3 py-2 sm:flex-1 sm:px-0 sm:py-0"
-        onSubmit={event => { event.preventDefault(); inputRef.current?.blur(); }}
+        onSubmit={event => { event.preventDefault(); onShowResults(); inputRef.current?.blur(); }}
       >
         <div className="relative">
           <span className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 text-muted-foreground" aria-hidden="true">
@@ -57,12 +59,17 @@ export default function TreeToolbar({
           <input
             ref={inputRef}
             type="search"
+            maxLength={300}
+            aria-expanded={resultsOpen}
+            aria-controls={resultsOpen ? 'family-results' : undefined}
+            onFocus={onShowResults}
+            onClick={onShowResults}
             value={searchQuery}
             onChange={event => onSearch(event.target.value)}
             onKeyDown={event => {
               if (event.key === 'Escape') { onSearch(''); inputRef.current?.blur(); }
             }}
-            placeholder="ابحث عن اسم في العائلة..."
+            placeholder="ابحث بالاسم أو سلسلة النسب…"
             aria-label="البحث عن شخص بالاسم"
             aria-describedby="tree-search-count"
             autoComplete="off"

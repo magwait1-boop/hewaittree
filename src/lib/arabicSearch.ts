@@ -7,7 +7,8 @@ export function normalizeArabic(text: string): string {
       ''
     )
     .replace(/[أإآٱ]/g, 'ا')
-    .replace(/ى/g, 'ي')
+    .replace(/ؤ/g, 'و')
+    .replace(/[ئى]/g, 'ي')
     .replace(/ة/g, 'ه')
     .replace(/\s+/g, ' ')
     .trim();
@@ -54,12 +55,16 @@ export function normalizeCompoundNames(normalized: string): string {
   return result.join(' ');
 }
 
-type NamedPerson = { id: string; name: string };
+type NamedPerson = { id: string; name: string; fatherId?: string };
 export type NameSearchEntry = Readonly<{
   original: string;
   normalized: string;
   canonical: string;
-  words: readonly string[];
+  fatherId: string;
+  generation: number;
+  branchId: string;
+  lineage: string;
+  path: string;
 }>;
 export type NameSearchIndex = ReadonlyMap<string, NameSearchEntry>;
 
@@ -68,60 +73,116 @@ export function buildNameIndex(
   persons: readonly NamedPerson[],
   previous?: NameSearchIndex
 ): NameSearchIndex {
-  const index = new Map<string, NameSearchEntry>();
-  for (const person of persons) {
-    if (index.has(person.id)) continue;
-    const cached = previous?.get(person.id);
-    if (cached?.original === person.name) {
-      index.set(person.id, cached);
-    } else {
-      const normalized = normalizeArabic(person.name);
+  const people = new Map<string, NamedPerson>();
+  for (const p of persons) if (!people.has(p.id)) people.set(p.id, p);
+  if (previous && previous.size === people.size) {
+    const old = previous.entries();
+    let unchanged = true;
+    for (const [id, p] of people) {
+      const pair = old.next().value;
+      if (
+        !pair ||
+        pair[0] !== id ||
+        pair[1].original !== p.name ||
+        pair[1].fatherId !== (p.fatherId || '')
+      ) {
+        unchanged = false;
+        break;
+      }
+    }
+    if (unchanged) return previous;
+  }
+  // Resolve parents first, even for unsorted pages. A broken path has no inferred branch.
+  const resolved = new Map<string, NameSearchEntry>();
+  const roots = [...people.values()].filter((p) => !p.fatherId);
+  for (const start of people.values()) {
+    if (resolved.has(start.id)) continue;
+    const stack: NamedPerson[] = [];
+    const seen = new Set<string>();
+    let p: NamedPerson | undefined = start;
+    while (p && !resolved.has(p.id) && !seen.has(p.id)) {
+      seen.add(p.id);
+      stack.push(p);
+      p = people.get(p.fatherId || '');
+    }
+    while (stack.length) {
+      const node = stack.pop()!;
+      const fatherId = node.fatherId || '';
+      const parent = resolved.get(fatherId);
+      const generation = parent?.generation
+        ? parent.generation + 1
+        : !fatherId && roots.length === 1
+          ? 1
+          : 0;
+      const branchId = generation === 2 ? node.id : parent?.branchId || '';
+      const old = previous?.get(node.id);
+      const normalized = old?.original === node.name ? old.normalized : normalizeArabic(node.name);
       const canonical = normalizeCompoundNames(normalized);
-      index.set(person.id, {
-        original: person.name,
-        normalized,
-        canonical,
-        words: canonical.split(' ').filter(Boolean),
-      });
+      const lineage = parent?.generation ? node.name + ' ' + parent.lineage : node.name;
+      const path = parent?.generation ? canonical + ' ' + parent.path : canonical;
+      resolved.set(
+        node.id,
+        old &&
+          old.original === node.name &&
+          old.fatherId === fatherId &&
+          old.lineage === lineage &&
+          old.generation === generation &&
+          old.branchId === branchId &&
+          old.path === path
+          ? old
+          : {
+              original: node.name,
+              fatherId,
+              normalized,
+              canonical,
+              lineage,
+              path,
+              generation,
+              branchId,
+            }
+      );
     }
   }
-  if (previous && previous.size === index.size) {
-    const oldEntries = previous.entries();
-    if (
-      [...index].every(([id, entry]) => {
-        const old = oldEntries.next().value;
-        return old?.[0] === id && old[1] === entry;
-      })
-    )
-      return previous;
-  }
-  return index;
+  return new Map([...people.keys()].map((id) => [id, resolved.get(id)!]));
 }
 
 export function searchPersons(
   query: string,
   _persons: readonly NamedPerson[],
-  index: NameSearchIndex
+  index: NameSearchIndex,
+  branchId = '',
+  generation = 0
 ): string[] {
   const original = query.trim();
   const normalized = normalizeArabic(query);
   if (!normalized) return [];
-  const canonical = normalizeCompoundNames(normalized);
-  const terms = canonical.split(' ');
-  const termSet = new Set(terms);
-  // Buckets keep ranking linear and retain the existing data order within a tier.
-  const buckets: string[][] = Array.from({ length: 7 }, () => []);
+  const key = normalizeCompoundNames(normalized);
+  const multi = key.includes(' ');
+  // While typing a known compound, match its joined prefix too.
+  const prefix = key.replace(/(^| )عبد ال([^ ]*)$/, '$1عبدال$2');
+  const buckets: string[][] = Array.from({ length: 6 }, () => []);
   for (const [id, entry] of index) {
-    if (!entry.normalized) continue;
-    if (entry.original === original) buckets[0].push(id);
-    else if (entry.canonical === canonical) buckets[1].push(id);
-    else if (entry.canonical.startsWith(canonical)) buckets[2].push(id);
-    else if (entry.canonical.includes(` ${canonical}`)) buckets[3].push(id);
-    else if (entry.canonical.includes(canonical)) buckets[4].push(id);
-    else if (terms.every((term) => entry.canonical.includes(term))) buckets[5].push(id);
-    // Preserve the old extra matches from a query containing an indexed word,
-    // but only at word boundaries (عبد must not match inside عبدالرحمان).
-    else if (entry.words.some((word) => termSet.has(word))) buckets[6].push(id);
+    if (
+      !entry.normalized ||
+      (branchId && entry.branchId !== branchId) ||
+      (generation && entry.generation !== generation)
+    )
+      continue;
+    // Anchor at the individual, never return every descendant of a matching ancestor.
+    if (entry.original === original || entry.lineage === original) buckets[0].push(id);
+    else if (entry.canonical === key || entry.path === key) buckets[1].push(id);
+    else if (entry.path.startsWith(key + ' ')) buckets[2].push(id);
+    else if (entry.path.startsWith(key)) buckets[3].push(id);
+    else if (!multi && entry.canonical.includes(' ' + key)) buckets[4].push(id);
+    else if (!multi && entry.canonical.includes(key)) buckets[5].push(id);
+    else if (
+      multi &&
+      (entry.normalized.startsWith(normalized) ||
+        (prefix !== key &&
+          (entry.path.startsWith(prefix) ||
+            (prefix.startsWith('عبدال') && entry.canonical.includes(' ' + prefix)))))
+    )
+      buckets[3].push(id);
   }
   return buckets.flat();
 }

@@ -3,7 +3,8 @@ import React, { Component, type ErrorInfo, type ReactNode, useState, useEffect, 
 import dynamic from 'next/dynamic';
 import { flushSync } from 'react-dom';
 import { DEFAULT_SETTINGS, LOCAL_SETTINGS_PENDING_KEY, buildChildrenMap, buildPersonMap, buildNameIndex, searchPersons, normalizeSettings, type Person, type PendingRequest, type AppSettings,  } from '@/lib/familyData';
-import type { NameSearchIndex } from '@/lib/arabicSearch';
+import SearchResults from './SearchResults';
+import { normalizeArabic, type NameSearchIndex } from '@/lib/arabicSearch';
 import { useFamilySession } from '@/contexts/FamilySessionContext';
 import { clampTreeZoom, getTreeBounds, getFitView, getMinimumZoom, zoomAtPoint } from '@/lib/treeViewport';
 export type { CurrentUser } from '@/lib/familyPermissions';
@@ -90,8 +91,10 @@ export default function FamilyTreeClient() {
   const { currentUser, permissions, signIn, signOut } = useFamilySession();
   const [sidebarNodeId, setSidebarNodeId] = useState<string | null>(null);
   const [searchQuery, setSearchQuery] = useState('');
-  const searchQueryRef = useRef('');
-  const [searchMatches, setSearchMatches] = useState<string[]>([]);
+  const [resultsOpen, setResultsOpen] = useState(false);
+  const [branch, setBranch] = useState('');
+  const [generation, setGeneration] = useState(0);
+  const [suggestedName, setSuggestedName] = useState('');
   const [searchIndex, setSearchIndex] = useState(0);
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
   const [cardsFrozen, setCardsFrozen] = useState(false);
@@ -127,9 +130,14 @@ export default function FamilyTreeClient() {
   const nameIndex = useMemo(() => buildNameIndex(persons, previousNameIndex.current), [persons]);
   useEffect(() => {
     previousNameIndex.current = nameIndex;
-    setSearchMatches(searchPersons(searchQueryRef.current, [], nameIndex));
-    setSearchIndex(0);
   }, [nameIndex]);
+  const searchMatches = useMemo(
+    () => searchPersons(searchQuery, [], nameIndex, branch, generation),
+    [searchQuery, nameIndex, branch, generation]
+  );
+  useEffect(() => {
+    setSearchIndex(0);
+  }, [searchMatches]);
   const dragSaveTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const initialFitDone = useRef(false);
   const canvasContainerRef = useRef<HTMLDivElement>(null);
@@ -375,28 +383,26 @@ export default function FamilyTreeClient() {
     setSafeView({ x: W / 2 - p.manualX * s, y: H / 2 - p.manualY * s, scale: s });
   }, [personMap, setSafeView, getCanvasSize]);
 
-  const handleSearch = useCallback((query: string) => {
-    searchQueryRef.current = query;
+  const handleSearch = (query: string) => {
     setSearchQuery(query);
     closePersonDetails();
-    if (!query.trim()) {
-      setSearchMatches([]);
-      setSearchIndex(0);
-      return;
+    setResultsOpen(!!normalizeArabic(query));
+    if (!normalizeArabic(query)) {
+      setBranch('');
+      setGeneration(0);
     }
-    const matches = searchPersons(query, persons, nameIndex);
-    setSearchMatches(matches);
-    setSearchIndex(0);
-    if (matches.length > 0) {
-      centerOnNode(matches[0]);
-    }
-  }, [persons, nameIndex, centerOnNode, closePersonDetails]);
+  };
+
+  useEffect(() => {
+    if (resultsOpen && searchMatches[searchIndex]) centerOnNode(searchMatches[searchIndex]);
+  }, [searchMatches, searchIndex, centerOnNode, resultsOpen]);
 
   const navigateSearch = useCallback((dir: 'prev' | 'next') => {
     if (searchMatches.length === 0) return;
     const newIdx = dir === 'next'
       ? (searchIndex + 1) % searchMatches.length
       : (searchIndex - 1 + searchMatches.length) % searchMatches.length;
+    setResultsOpen(false);
     setSearchIndex(newIdx);
     closePersonDetails();
     centerOnNode(searchMatches[newIdx]);
@@ -404,6 +410,7 @@ export default function FamilyTreeClient() {
 
   const handleNodeClick = useCallback((id: string) => {
     if (!personMap.has(id)) return;
+    setResultsOpen(false);
     setSidebarNodeId(id);
     setIsSidebarOpen(true);
     centerOnNode(id, true);
@@ -677,7 +684,7 @@ export default function FamilyTreeClient() {
         onLoginClick={() => setShowAuthModal(true)}
         onLogout={handleLogout}
         onPrint={handlePrint}
-        onFeedbackClick={() => setShowFeedbackModal(true)}
+        onFeedbackClick={() => { setSuggestedName(''); setResultsOpen(false); setShowFeedbackModal(true); }}
       />
 
       {/* Toolbar */}
@@ -685,6 +692,8 @@ export default function FamilyTreeClient() {
         persons={persons}
         currentUser={currentUser}
         pendingCount={pendingRequests.length}
+        resultsOpen={resultsOpen}
+        onShowResults={() => { if (normalizeArabic(searchQuery)) { closePersonDetails(); setResultsOpen(true); } }}
         searchQuery={searchQuery}
         searchMatches={searchMatches}
         searchIndex={searchIndex}
@@ -697,6 +706,31 @@ export default function FamilyTreeClient() {
         cardsFrozen={cardsFrozen}
         onToggleCardsFrozen={() => setCardsFrozen(frozen => !frozen)}
       />
+
+      {resultsOpen && !isLoadingData && persons.length > 0 && (
+        <SearchResults
+          key={JSON.stringify([searchQuery, branch, generation])}
+          index={nameIndex}
+          matches={searchMatches}
+          active={searchIndex}
+          branch={branch}
+          generation={generation}
+          filter={(id, level) => { setBranch(id); setGeneration(level); }}
+          close={() => setResultsOpen(false)}
+          choose={(position, details) => {
+            setSearchIndex(position);
+            setResultsOpen(false);
+            const id = searchMatches[position];
+            if (details) handleNodeClick(id);
+            else centerOnNode(id);
+          }}
+          suggest={() => {
+            setSuggestedName(searchQuery.trim());
+            setResultsOpen(false);
+            setShowFeedbackModal(true);
+          }}
+        />
+      )}
 
       {/* Tree Canvas */}
       <div
@@ -711,7 +745,7 @@ export default function FamilyTreeClient() {
             minZoom={minZoom}
             setView={setSafeView}
             settings={settings}
-            searchMatches={searchMatches}
+            searchMatches={searchMatches.slice(searchIndex, searchIndex + 1)}
             selectedIds={selectedIds}
             sidebarNodeId={sidebarNodeId}
             onNodeClick={handleNodeClick}
@@ -758,7 +792,7 @@ export default function FamilyTreeClient() {
       <ZoomControls minZoom={minZoom} zoom={view.scale} onZoomChange={handleZoomChange} onFit={handleFitToView} />
 
       {/* Modals */}
-      {showFeedbackModal && <VisitorFeedbackModal onClose={() => setShowFeedbackModal(false)} />}
+      {showFeedbackModal && <VisitorFeedbackModal suggestedName={suggestedName} onClose={() => setShowFeedbackModal(false)} />}
       {showAuthModal && (
         <AuthModal
           onLogin={handleLogin}

@@ -10,8 +10,8 @@ import {
   type VisitorFeedbackInput,
 } from '@/lib/visitorFeedbackValidation';
 
-export default function VisitorFeedbackModal({ onClose }: { onClose: () => void }) {
-  const [form, setForm] = useState<VisitorFeedbackInput>({ name: '', phone: '', message: '' });
+export default function VisitorFeedbackModal({ onClose, suggestedName }: { onClose: () => void; suggestedName?: string }) {
+  const [form, setForm] = useState<VisitorFeedbackInput>({ name: '', phone: '', message: suggestedName ? 'أقترح إضافة شخص باسم ' + suggestedName : '' });
   const [errors, setErrors] = useState<VisitorFeedbackErrors>({});
   const [error, setError] = useState('');
   const [sending, setSending] = useState(false);

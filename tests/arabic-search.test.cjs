@@ -118,7 +118,7 @@ test('no fuzzy spelling or arbitrary cross-word matches', () => {
   );
 });
 
-test('partial typing, first/parent names, and nonadjacent ancestor words', () => {
+test('partial typing and words within a stored name', () => {
   const names = ['أحمد عبد الرحمن السيد حويت'];
   for (const query of [
     'أح',
@@ -127,15 +127,13 @@ test('partial typing, first/parent names, and nonadjacent ancestor words', () =>
     'عبدالر',
     'رحمن',
     'السيد',
-    'احمد حويت',
-    'السيد احمد',
-    'حويت عبدالرحمن',
+    'احمد عبدالرحمن السيد',
   ]) {
     assert.deepEqual(search(names, query), ['0'], query);
   }
 });
 
-test('ranks original exact, normalized exact, prefix, substring, then extra matches; ties stay stable', () => {
+test('ranks original exact, normalized exact, prefix, omitting incomplete or unrelated paths; ties stay stable', () => {
   assert.deepEqual(
     search(
       [
@@ -149,49 +147,16 @@ test('ranks original exact, normalized exact, prefix, substring, then extra matc
       ],
       'أحمد عبد الرحمن'
     ),
-    ['4', '3', '2', '6', '1', '5', '0']
+    ['4', '3', '2', '6']
   );
 });
 
-test('preserves legacy useful matches and extra whole-word matches', () => {
-  const persons = [
-    'محمد أحمد علي',
-    'أحمد عبد الرحمن',
-    'موسى أحمد السيد',
-    'علي',
-    'أحمد',
-    'عبدالرحمن',
-  ].map((name, i) => person(String(i), name));
-  function legacy(query) {
-    const q = query.trim();
-    if (!q) return [];
-    const index = new Map();
-    for (const p of persons) {
-      for (const key of [...p.name.split(' ').filter(Boolean), p.name]) {
-        index.set(key, [...new Set([...(index.get(key) || []), p.id])]);
-      }
-    }
-    if (index.has(q)) return index.get(q);
-    return [
-      ...new Set(
-        [...index].filter(([key]) => key.includes(q) || q.includes(key)).flatMap(([, ids]) => ids)
-      ),
-    ];
-  }
-  const index = buildNameIndex(persons);
-  for (const query of [
-    'أحمد',
-    'حمد',
-    'أحمد علي',
-    'موسى أحمد السيد',
-    'عبدالرحمن',
-    'أحمد السيد',
-    'علي محمد',
-    '',
-  ]) {
-    const matches = searchPersons(query, persons, index);
-    for (const id of legacy(query)) assert.ok(matches.includes(id), `${query}: missing ${id}`);
-  }
+test('rejects swapped names, isolated words and skipped fathers in compound queries', () => {
+  const names = ['محمد أحمد علي', 'أحمد عبد الرحمن', 'موسى أحمد السيد', 'علي', 'أحمد', 'عبدالرحمن'];
+  for (const query of ['أحمد علي', 'علي محمد', 'محمد علي', 'أحمد السيد', 'حويت عبدالرحمن'])
+    assert.deepEqual(search(names, query), []);
+  assert.deepEqual(search(names, 'محمد احمد'), ['0']);
+  assert.deepEqual(search(names, 'موسي احمد السيد'), ['2']);
 });
 
 test('no duplicate ids, no mutation, and normalized-empty queries return nothing', () => {
@@ -249,7 +214,13 @@ test('20,000-person index supports repeated keystroke searches without rebuildin
   const index = buildNameIndex(persons);
   const indexed = performance.now();
   const entry = index.get('0');
-  const queries = ['احمد', 'احمد عبد', 'احمد عبدالرحمن', 'مصطفي نورالدين', 'حويت السيد'];
+  const queries = [
+    'احمد',
+    'احمد عبد',
+    'احمد عبدالرحمن',
+    'مصطفي نورالدين',
+    'مصطفي نورالدين السيد حويت',
+  ];
   for (let i = 0; i < 50; i++) {
     const result = searchPersons(queries[i % queries.length], persons, index);
     assert.ok(result.length >= 10000);
@@ -278,7 +249,10 @@ test('substring results beginning at a word boundary precede inner-word matches'
 
 test('lineage and descendant navigation terminate without double-counting in a cycle', () => {
   const api = loadTs(path.join(__dirname, '../src/lib/familyData.ts'));
-  const nodes = [{ id: 'a', fatherId: 'b', name: 'A' }, { id: 'b', fatherId: 'a', name: 'B' }];
+  const nodes = [
+    { id: 'a', fatherId: 'b', name: 'A' },
+    { id: 'b', fatherId: 'a', name: 'B' },
+  ];
   assert.equal(api.getTotalDescendants('a', api.buildChildrenMap(nodes)), 1);
   assert.equal(api.getLineage('a', api.buildPersonMap(nodes)), 'B ← A');
 });
@@ -286,7 +260,7 @@ test('lineage and descendant navigation terminate without double-counting in a c
 test('four main branches follow IDs even with empty or misleading legacy labels', () => {
   const api = loadTs(path.join(__dirname, '../src/lib/familyData.ts'));
   const root = { ...person('root', 'T'), branch: 'legacy' };
-  const sons = ['A', 'B', 'C', 'D'].map(id => ({ ...person(id, id), fatherId: 'root' }));
+  const sons = ['A', 'B', 'C', 'D'].map((id) => ({ ...person(id, id), fatherId: 'root' }));
   const descendants = [
     { ...person('child', 'بنت'), fatherId: 'A', branch: 'D' },
     { ...person('other', 'بنت'), fatherId: 'A' },
@@ -295,13 +269,98 @@ test('four main branches follow IDs even with empty or misleading legacy labels'
   const people = [root, ...sons, ...descendants];
   const before = JSON.stringify(people);
   const map = api.buildPersonMap(people);
-  assert.deepEqual(api.mainBranches(people).map(p=>p.id), ['A','B','C','D']);
+  assert.deepEqual(
+    api.mainBranches(people).map((p) => p.id),
+    ['A', 'B', 'C', 'D']
+  );
   assert.equal(api.mainBranchOf(root.id, map), undefined);
-  for (const son of sons) assert.equal(api.mainBranchOf(son.id,map),son);
-  for (const child of descendants) assert.equal(api.mainBranchOf(child.id,map),sons[0]);
-  assert.equal(JSON.stringify(people),before);
-  map.set('child', {...descendants[0],fatherId:'leaf'});
-  assert.equal(api.mainBranchOf('leaf',map),undefined);
+  for (const son of sons) assert.equal(api.mainBranchOf(son.id, map), son);
+  for (const child of descendants) assert.equal(api.mainBranchOf(child.id, map), sons[0]);
+  assert.equal(JSON.stringify(people), before);
+  map.set('child', { ...descendants[0], fatherId: 'leaf' });
+  assert.equal(api.mainBranchOf('leaf', map), undefined);
   map.delete('child');
-  assert.equal(api.mainBranchOf('leaf',map),undefined);
+  assert.equal(api.mainBranchOf('leaf', map), undefined);
+});
+
+const demo = [
+  ['a', 'فاطمة', 'm'],
+  ['b', 'فاطمة', 'k'],
+  ['m', 'مؤمن', 'x'],
+  ['k', 'مؤمن', 'y'],
+  ['x', 'أحمد', 'r'],
+  ['y', 'موسى', 'r'],
+  ['z', 'العزب', 'r'],
+  ['h', 'حسين', 'r'],
+  ['r', 'حويت', ''],
+  ['u', 'بنت', 'm'],
+  ['v', 'بنت', 'm'],
+  ['s', 'فاطمة', 'a'],
+  ['d', 'عبد الرحمن', 'a'],
+  ['e', 'رئيس', 'k'],
+].map(([id, name, fatherId]) => Object.freeze({ ...person(id, name), fatherId, branch: 'خاطئ' }));
+const directory = buildNameIndex(demo);
+const find = (q, branch, gen) => searchPersons(q, demo, directory, branch, gen);
+test('full ancestry and incremental 1–5 generation queries, unordered input', () => {
+  for (const q of [
+    'عبدالرحمن',
+    'عبد الرحمن فاطمه',
+    'عبدالرحمن فاطمة مومن',
+    'عبد الرحمن فاطمة مؤمن احمد',
+    ' عَبد   الرَّحمن فاطمه مومن إحمَد حويت ',
+  ])
+    assert.deepEqual(find(q), ['d']);
+  assert.equal(directory.get('d').lineage, 'عبد الرحمن فاطمة مؤمن أحمد حويت');
+  assert.deepEqual(find('رييس مومن'), ['e']);
+});
+test('every term is required in father order', () => {
+  for (const q of [
+    'فاطمة احمد مؤمن',
+    'فاطمة حويت',
+    'فاطمة مؤمن حسين',
+    'مؤمن فاطمة',
+    'فاطمة مؤمن احمد علي',
+  ])
+    assert.deepEqual(find(q), []);
+  assert.deepEqual(find('فاطمه مومن اح'), ['a']);
+});
+test('branch by ID and generation intersect, ignoring legacy labels', () => {
+  assert.deepEqual(find('فاطمة مؤمن', 'x', 4), ['a']);
+  assert.deepEqual(find('فاطمة', 'x', 5), ['s']);
+  assert.deepEqual(find('فاطمة', 'y', 4), ['b']);
+  assert.deepEqual(find('حويت', 'x'), []);
+  assert.equal(directory.get('r').generation, 1);
+  assert.deepEqual(
+    ['x', 'y', 'z', 'h'].map((id) => directory.get(id).branchId),
+    ['x', 'y', 'z', 'h']
+  );
+});
+test('placeholder siblings keep both IDs', () => assert.deepEqual(find('بنت مومن'), ['u', 'v']));
+test('parent changes refresh all descendants without touching input', () => {
+  const old = JSON.stringify(demo);
+  const edited = demo.map((p) => (p.id === 'm' ? { ...p, name: 'علي', fatherId: 'h' } : p));
+  const updated = buildNameIndex(edited, directory);
+  assert.deepEqual(searchPersons('عبدالرحمن فاطمه علي حسين', edited, updated, 'h'), ['d']);
+  assert.equal(updated.get('u').branchId, 'h');
+  assert.equal(JSON.stringify(demo), old);
+});
+test('cycles and broken paths never fabricate a branch or generation', () => {
+  const broken = buildNameIndex([
+    ...demo,
+    { id: '1', name: 'أ', fatherId: '2' },
+    { id: '2', name: 'ب', fatherId: '1' },
+    { id: '3', name: 'ج', fatherId: 'missing' },
+  ]);
+  for (const id of ['1', '2', '3']) {
+    assert.equal(broken.get(id).branchId, '');
+    assert.equal(broken.get(id).generation, 0);
+  }
+});
+test('complete father token outranks partial even when later in the source', () => {
+  const data = [
+    ...demo,
+    { id: 'f', name: 'مؤمنون', fatherId: 'x' },
+    { id: 'g', name: 'فاطمة', fatherId: 'f' },
+  ].reverse();
+  assert.deepEqual(searchPersons('فاطمه مومن', data, buildNameIndex(data)), ['b', 'a', 'g']);
 });
