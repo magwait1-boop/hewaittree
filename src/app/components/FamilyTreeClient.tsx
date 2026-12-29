@@ -1,4 +1,6 @@
 'use client';
+import Welcome from './Welcome';
+import { correctionContext, readPersonHash, personHash } from '@/lib/heritage';
 import React, { Component, type ErrorInfo, type ReactNode, useState, useEffect, useCallback, useRef, useMemo } from 'react';
 import dynamic from 'next/dynamic';
 import { flushSync } from 'react-dom';
@@ -6,7 +8,7 @@ import { DEFAULT_SETTINGS, LOCAL_SETTINGS_PENDING_KEY, buildChildrenMap, buildPe
 import SearchResults from './SearchResults';
 import { normalizeArabic, type NameSearchIndex } from '@/lib/arabicSearch';
 import { useFamilySession } from '@/contexts/FamilySessionContext';
-import { clampTreeZoom, getTreeBounds, getFitView, getMinimumZoom, zoomAtPoint } from '@/lib/treeViewport';
+import { getGenerationOverride, clampTreeZoom, getTreeBounds, getFitView, getMinimumZoom, zoomAtPoint } from '@/lib/treeViewport';
 export type { CurrentUser } from '@/lib/familyPermissions';
 import {
   fetchAllPersons,
@@ -82,7 +84,10 @@ class CanvasErrorBoundary extends Component<CanvasErrorBoundaryProps, CanvasErro
   }
 }
 
-export default function FamilyTreeClient() {
+export default function FamilyTreeClient({ initialTree = false }: { initialTree?: boolean }) {
+  const [tree, setTree] = useState(initialTree);
+  const [linkedId,setLinkedId] = useState('');
+  const [context,setContext] = useState('');
   const [persons, setPersons] = useState<Person[]>([]);
   const [settings, setSettings] = useState<AppSettings>(DEFAULT_SETTINGS);
   const [view, setView] = useState<ViewState>({ x: 0, y: 0, scale: 0.18 });
@@ -148,7 +153,7 @@ export default function FamilyTreeClient() {
   }, []);
   const [canvasSize, setCanvasSize] = useState({ w: 1440, h: 800 });
   const [hasMeasuredCanvas, setHasMeasuredCanvas] = useState(false);
-  const treeBounds = useMemo(() => getTreeBounds(persons, settings, personMap), [persons, settings, personMap]);
+  const treeBounds = useMemo(() => tree || isPrinting ? getTreeBounds(persons, settings, personMap) : null, [tree, isPrinting, persons, settings, personMap]);
   const minZoom = useMemo(() => getMinimumZoom(treeBounds, canvasSize), [treeBounds, canvasSize]);
   const setSafeView = useCallback<React.Dispatch<React.SetStateAction<ViewState>>>((next) => {
     setView(current => sanitizeView(typeof next === 'function' ? next(current) : next, minZoom));
@@ -366,10 +371,10 @@ export default function FamilyTreeClient() {
 
   // Fit only after the data and actual viewport dimensions are available.
   useEffect(() => {
-    if (!treeBounds || isLoadingData || !hasMeasuredCanvas || initialFitDone.current) return;
+    if (!tree || !treeBounds || isLoadingData || !hasMeasuredCanvas || initialFitDone.current) return;
     initialFitDone.current = true;
     setSafeView(getFitView(treeBounds, canvasSize));
-  }, [treeBounds, isLoadingData, hasMeasuredCanvas, canvasSize, setSafeView]);
+  }, [tree, treeBounds, isLoadingData, hasMeasuredCanvas, canvasSize, setSafeView]);
 
   const centerOnNode = useCallback((id: string, showDetails = false) => {
     const p = personMap.get(id);
@@ -394,8 +399,8 @@ export default function FamilyTreeClient() {
   };
 
   useEffect(() => {
-    if (resultsOpen && searchMatches[searchIndex]) centerOnNode(searchMatches[searchIndex]);
-  }, [searchMatches, searchIndex, centerOnNode, resultsOpen]);
+    if (tree && resultsOpen && searchMatches[searchIndex]) centerOnNode(searchMatches[searchIndex]);
+  }, [searchMatches, searchIndex, centerOnNode, resultsOpen, tree]);
 
   const navigateSearch = useCallback((dir: 'prev' | 'next') => {
     if (searchMatches.length === 0) return;
@@ -591,10 +596,11 @@ export default function FamilyTreeClient() {
 
   // Browser menu / Ctrl+P must include cards outside the screen as well.
   useEffect(() => {
+    if (!tree) return;
     const preparePrint = () => flushSync(() => setIsPrinting(true));
     window.addEventListener('beforeprint', preparePrint);
     return () => window.removeEventListener('beforeprint', preparePrint);
-  }, []);
+  }, [tree]);
 
   const printTree = async () => {
     if (!isPrintReady) return;
@@ -622,42 +628,129 @@ export default function FamilyTreeClient() {
     setSelectedIds(ids);
   }, [permissions.can_style]);
 
-  const handleSaveEdgeStyle = useCallback(async (
-    childId: string,
-    color: string,
-    width: number,
-    applyToDescendants: boolean,
-  ) => {
-    if (!permissions.can_style) return;
-    const affectedIds = new Set<string>();
-    const collect = (personId: string) => {
-      if (affectedIds.has(personId)) return;
-      affectedIds.add(personId);
-      if (applyToDescendants) {
-        for (const descendantId of childrenMapRef.current.get(personId) ?? []) collect(descendantId);
+  const handleSaveEdgeStyle = useCallback(
+    async (childId: string, color: string, width: number, applyToDescendants: boolean) => {
+      if (!permissions.can_style) return;
+      const affectedIds = new Set<string>();
+      const collect = (personId: string) => {
+        if (affectedIds.has(personId)) return;
+        affectedIds.add(personId);
+        if (applyToDescendants) {
+          for (const descendantId of childrenMapRef.current.get(personId) ?? [])
+            collect(descendantId);
+        }
+      };
+      collect(childId);
+
+      const updated = persons.map((person) =>
+        affectedIds.has(person.id) ? { ...person, edgeColor: color, edgeWidth: width } : person
+      );
+      setPersons(updated);
+      window.dispatchEvent(new Event('fam_nodes_changed'));
+      setEdgeStylePersonId(null);
+
+      const affectedPersons = updated.filter((person) => affectedIds.has(person.id));
+      const results = await Promise.all(
+        affectedPersons.map((p) =>
+          updateStyle(p.id, { edgeColor: p.edgeColor, edgeWidth: p.edgeWidth })
+        )
+      );
+      if (results.every(Boolean)) toast.success('تم حفظ تنسيق خطوط الاتصال بنجاح');
+      else {
+        const fresh = await fetchAllPersons();
+        setPersons(fresh ?? persons);
+        toast.error('تعذّر حفظ بعض التعديلات في قاعدة البيانات');
+      }
+    },
+    [permissions.can_style, persons]
+  );
+
+  useEffect(() => {
+    if (!resultsOpen || tree) return;
+    const outside = (event: PointerEvent) => {
+      if (event.target instanceof Element && !event.target.closest('.finder'))
+        setResultsOpen(false);
+    };
+    document.addEventListener('pointerdown', outside);
+    return () => document.removeEventListener('pointerdown', outside);
+  }, [resultsOpen, tree]);
+  useEffect(() => {
+    const route = () => {
+      const hash = window.location.hash;
+      const id = readPersonHash(hash);
+      const inTree = hash === '#tree' || !!id || (!hash && initialTree);
+      setTree(inTree);
+      if (!inTree) initialFitDone.current = false;
+      setLinkedId(id);
+      setResultsOpen(false);
+      closePersonDetails();
+      if (!inTree) {
+        requestAnimationFrame(() => {
+          const home = document.getElementById('home');
+          if (home)
+            home.scrollTop =
+              hash === '#branches' ? document.getElementById('branches')?.offsetTop || 0 : 0;
+        });
+        setSearchQuery('');
+        setGeneration(0);
+        setBranch('');
       }
     };
-    collect(childId);
+    route();
+    window.addEventListener('hashchange', route);
+    return () => window.removeEventListener('hashchange', route);
+  }, [closePersonDetails, initialTree]);
 
-    const updated = persons.map(person => affectedIds.has(person.id)
-      ? { ...person, edgeColor: color, edgeWidth: width }
-      : person);
-    setPersons(updated);
-    window.dispatchEvent(new Event('fam_nodes_changed'));
-    setEdgeStylePersonId(null);
+  useEffect(() => {
+    if (!linkedId || !hasMeasuredCanvas || !persons.length || isLoadingData) return;
+    if (personMap.has(linkedId)) handleNodeClick(linkedId);
+    else toast.error('تعذّر العثور على هذه البطاقة');
+    setLinkedId('');
+  }, [linkedId, hasMeasuredCanvas, persons, isLoadingData, personMap, handleNodeClick]);
 
-    const affectedPersons = updated.filter(person => affectedIds.has(person.id));
-    const results = await Promise.all(affectedPersons.map(p=>updateStyle(p.id,{edgeColor:p.edgeColor,edgeWidth:p.edgeWidth})));
-    if (results.every(Boolean)) toast.success('تم حفظ تنسيق خطوط الاتصال بنجاح');
-    else {
-      const fresh = await fetchAllPersons();
-      setPersons(fresh ?? persons);
-      toast.error('تعذّر حفظ بعض التعديلات في قاعدة البيانات');
+  const enterTree = () => {
+    if (!tree) {
+      // Explicit targets take precedence over the first full-tree fit.
+      initialFitDone.current = true;
+      window.history.pushState(null, '', '#tree');
+      setTree(true);
     }
-  }, [permissions.can_style, persons]);
-
+  };
+  const contribute = () => {
+    setSuggestedName('');
+    setResultsOpen(false);
+    setShowFeedbackModal(true);
+  };
+  const results = resultsOpen && !isLoadingData && persons.length > 0 && (
+    <SearchResults
+      key={JSON.stringify([searchQuery, branch, generation])}
+      index={nameIndex}
+      matches={searchMatches}
+      active={searchIndex}
+      branch={branch}
+      generation={generation}
+      filter={(id, level) => {
+        setBranch(id);
+        setGeneration(level);
+      }}
+      close={() => setResultsOpen(false)}
+      choose={(position, details) => {
+        enterTree();
+        setSearchIndex(position);
+        setResultsOpen(false);
+        const id = searchMatches[position];
+        if (details) handleNodeClick(id);
+        else centerOnNode(id);
+      }}
+      suggest={() => {
+        setSuggestedName(searchQuery.trim());
+        setResultsOpen(false);
+        setShowFeedbackModal(true);
+      }}
+    />
+  );
   return (
-    <div className="family-tree relative w-screen h-screen overflow-hidden" style={{ direction: 'rtl' }}>
+    <div className={`family-tree relative w-screen h-screen overflow-hidden ${tree?'tree-active':'home-active'}`} style={{ direction: 'rtl' }}>
       {/* Background canvas style */}
       <div className={`absolute inset-0 ${
         settings.bgStyle === 'bg-grid' ? 'bg-grid-canvas' :
@@ -665,7 +758,7 @@ export default function FamilyTreeClient() {
       }`} />
 
       {/* Leave the search controls usable while the directory is loading. */}
-      {isLoadingData && (
+      {tree && isLoadingData && (
         <div role="status" className="pointer-events-none absolute inset-x-0 bottom-0 z-10 flex items-center justify-center" style={{top: "var(--tree-controls-height)"}}>
           <div className="glass mx-4 rounded-2xl px-6 py-6 flex flex-col items-center gap-3 text-center">
             <svg className="animate-spin w-8 h-8 text-primary" viewBox="0 0 24 24" fill="none">
@@ -677,25 +770,28 @@ export default function FamilyTreeClient() {
           </div>
         </div>
       )}
-      {loadFailed && !persons.length && (
+      {tree && loadFailed && !persons.length && (
         <div role="alert" className="absolute inset-x-0 top-1/2 z-20 text-center">
           <p className="mb-3">تعذّر تحميل الشجرة. تحقّق من اتصالك ثم حاول مجددًا.</p>
           <button className="btn-base btn-primary" onClick={() => window.location.reload()}>إعادة المحاولة</button>
         </div>
       )}
       {/* Top Header */}
-      <TreeHeader
+      <TreeHeader tree={tree}
         currentUser={currentUser}
         totalPersons={isLoadingData || !persons.length ? undefined : persons.length}
 
         onLoginClick={() => setShowAuthModal(true)}
         onLogout={handleLogout}
         onPrint={handlePrint}
-        onFeedbackClick={() => { setSuggestedName(''); setResultsOpen(false); setShowFeedbackModal(true); }}
+        onFeedbackClick={contribute}
       />
 
       {/* Toolbar */}
-      <TreeToolbar
+      {!tree && <Welcome branchColor={getGenerationOverride(settings,2)?.color} people={persons} index={nameIndex} failed={loadFailed || (!isLoadingData && !persons.length)} query={searchQuery}
+        search={handleSearch} results={results} contribute={contribute}
+        explore={id=>{enterTree();handleSearch('');handleNodeClick(id)}}/>}
+      {tree && <TreeToolbar
         persons={persons}
         currentUser={currentUser}
         pendingCount={pendingRequests.length}
@@ -710,43 +806,18 @@ export default function FamilyTreeClient() {
         onAddPerson={() => openAddPerson()}
         onOpenAdmin={() => setShowAdminModal(true)}
         onOpenSettings={() => window.location.href = '/settings-screen'}
-        onPrint={handlePrint}
         cardsFrozen={cardsFrozen}
         onToggleCardsFrozen={() => setCardsFrozen(frozen => !frozen)}
-      />
+      />}
 
-      {resultsOpen && !isLoadingData && persons.length > 0 && (
-        <SearchResults
-          key={JSON.stringify([searchQuery, branch, generation])}
-          index={nameIndex}
-          matches={searchMatches}
-          active={searchIndex}
-          branch={branch}
-          generation={generation}
-          filter={(id, level) => { setBranch(id); setGeneration(level); }}
-          close={() => setResultsOpen(false)}
-          choose={(position, details) => {
-            setSearchIndex(position);
-            setResultsOpen(false);
-            const id = searchMatches[position];
-            if (details) handleNodeClick(id);
-            else centerOnNode(id);
-          }}
-          suggest={() => {
-            setSuggestedName(searchQuery.trim());
-            setResultsOpen(false);
-            setShowFeedbackModal(true);
-          }}
-        />
-      )}
-
+      {tree && results}
       {/* Tree Canvas */}
       <div
         ref={canvasContainerRef}
         className="absolute inset-0 tree-canvas-wrap touch-none"
         style={{ top: 'var(--tree-controls-height)', touchAction: 'none', overscrollBehavior: 'none' }}
       >
-        <CanvasErrorBoundary key={canvasRecoveryKey} onError={recoverCanvas}>
+        {(tree || isPrinting) && <CanvasErrorBoundary key={canvasRecoveryKey} onError={recoverCanvas}>
           <TreeCanvas
             persons={persons}
             busy={isLoadingData || loadFailed}
@@ -774,7 +845,7 @@ export default function FamilyTreeClient() {
             onPrintReady={onPrintReady}
             onPrintDone={() => setIsPrinting(false)}
           />
-        </CanvasErrorBoundary>
+        </CanvasErrorBoundary>}
       </div>
 
       {/* Details open only after a node tap or click. */}
@@ -786,6 +857,9 @@ export default function FamilyTreeClient() {
         childrenMap={childrenMap}
         currentUser={currentUser}
         onClose={closePersonDetails}
+        shareHash={sidebarNodeId ? personHash(sidebarNodeId) : undefined}
+        fullName={nameIndex.get(sidebarNodeId || '')?.lineage}
+        onCorrect={id=>{setContext(correctionContext(id,nameIndex));closePersonDetails();contribute()}}
         onEdit={(id) => {
           if (!permissions.can_edit) return;
           const p = personMap.get(id);
@@ -794,14 +868,17 @@ export default function FamilyTreeClient() {
         onAddChild={(parentId) => { closePersonDetails(); openAddPerson(parentId); }}
         onDelete={handleDeletePerson}
         onSelectDescendants={handleSelectDescendants}
-        onCenterNode={id => { closePersonDetails(); centerOnNode(id); }}
+        onCenterNode={id => { handleSearch(''); handleNodeClick(id); }}
       />
 
       {/* Zoom Controls */}
-      <ZoomControls minZoom={minZoom} zoom={view.scale} onZoomChange={handleZoomChange} onFit={handleFitToView} />
+      {tree && <ZoomControls onRoot={()=>{
+        const root=persons.find(person=>!person.fatherId);
+        if(root && nameIndex.get(root.id)?.generation===1){handleSearch('');handleNodeClick(root.id)}
+      }} minZoom={minZoom} zoom={view.scale} onZoomChange={handleZoomChange} onFit={()=>{handleSearch('');handleFitToView()}} />}
 
       {/* Modals */}
-      {showFeedbackModal && <VisitorFeedbackModal suggestedName={suggestedName} onClose={() => setShowFeedbackModal(false)} />}
+      {showFeedbackModal && <VisitorFeedbackModal context={context} suggestedName={suggestedName} onClose={() => {setContext('');setShowFeedbackModal(false)}} />}
       {showAuthModal && (
         <AuthModal
           onLogin={handleLogin}

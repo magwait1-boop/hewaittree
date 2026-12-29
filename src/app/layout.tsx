@@ -5,6 +5,7 @@ import { FamilySessionProvider } from '@/contexts/FamilySessionContext';
 import { ThemeProvider } from '@/contexts/ThemeContext';
 import { themeInitializationScript } from '@/lib/theme';
 import '../styles/tailwind.css';
+import "../styles/heritage.css";
 
 const tajawal = Tajawal({
   subsets: ['arabic', 'latin'],
@@ -30,7 +31,7 @@ export default function RootLayout({
   children,
 }: Readonly<{ children: React.ReactNode }>) {
   return (
-    <html lang="ar" dir="rtl" data-theme="dark" className={`${tajawal.variable} dark`} suppressHydrationWarning>
+    <html lang="ar" dir="rtl" data-theme="light" className={tajawal.variable} suppressHydrationWarning>
       <head>
         <script dangerouslySetInnerHTML={{ __html: themeInitializationScript }} />
       </head>

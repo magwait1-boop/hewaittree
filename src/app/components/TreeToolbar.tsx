@@ -19,7 +19,6 @@ interface Props {
   onAddPerson: () => void;
   onOpenAdmin: () => void;
   onOpenSettings: () => void;
-  onPrint?: () => void;
   cardsFrozen: boolean;
   onToggleCardsFrozen: () => void;
 }
@@ -28,7 +27,7 @@ export default function TreeToolbar({
   persons, currentUser, pendingCount,
   loading, resultsOpen, onShowResults, searchQuery, searchMatches, searchIndex, onSearch, onNavigateSearch,
   onAddPerson, onOpenAdmin,
-  onOpenSettings, onPrint, cardsFrozen, onToggleCardsFrozen,
+  onOpenSettings, cardsFrozen, onToggleCardsFrozen,
 }: Props) {
   const inputRef = useRef<HTMLInputElement>(null);
   const permissions = getPermissions(currentUser);
@@ -142,12 +141,6 @@ export default function TreeToolbar({
               <span className="hidden lg:inline">الطلبات</span>
             </button>
           )}
-
-          <div className="hidden xl:block">
-            <button onClick={onPrint} className="btn-base text-xs" title="طباعة الشجرة">
-              🖨️ طباعة
-            </button>
-          </div>
           {totalPersons > 0 && <>
           <div className={hasControls ? 'hidden lg:block' : ''}>
             <span className="stat-pill whitespace-nowrap">

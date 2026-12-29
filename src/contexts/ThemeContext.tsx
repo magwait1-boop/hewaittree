@@ -21,13 +21,13 @@ function applyTheme(theme: Theme) {
 }
 
 export function ThemeProvider({ children }: { children: ReactNode }) {
-  const [theme, updateTheme] = useState<Theme>('dark');
+  const [theme, updateTheme] = useState<Theme>('light');
 
   useEffect(() => {
     updateTheme(document.documentElement.dataset.theme === 'light' ? 'light' : 'dark');
     const syncStoredTheme = (event: StorageEvent) => {
       if (event.key !== THEME_STORAGE_KEY) return;
-      const nextTheme = event.newValue === 'light' ? 'light' : 'dark';
+      const nextTheme = event.newValue === 'dark' ? 'dark' : 'light';
       applyTheme(nextTheme);
       updateTheme(nextTheme);
     };

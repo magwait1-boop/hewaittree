@@ -119,3 +119,16 @@ test('a later-page connection failure returns null instead of the first 1,000 ca
   assert.equal(await service.fetchAllPersons(), null);
   assert.deepEqual(ranges, [[0, 999], [1000, 1999]]);
 });
+
+test('only local approved portrait paths are accepted from the directory', async () => {
+  const rows = rowsFor(5);
+  rows[0].approved_photo_path = '/approved-portraits/sample.webp';
+  rows[1].approved_photo_path = 'https://invalid.test/sample.png';
+  rows[2].approved_photo_path = '/approved-portraits/../sample.png';
+  rows[3].approved_photo_path = '/approved-portraits/sample.svg';
+  const { service } = fixture(rows);
+  const people = await service.fetchAllPersons();
+  assert.deepEqual(people.map(person => person.approvedPhotoPath), [
+    '/approved-portraits/sample.webp', undefined, undefined, undefined, undefined,
+  ]);
+});

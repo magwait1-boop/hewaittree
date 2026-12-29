@@ -67,6 +67,7 @@ function toRow(p: Person): Record<string, unknown> {
 function fromRow(row: Record<string, unknown>): Person {
   return {
     id: row.id as string,
+    approvedPhotoPath: typeof row.approved_photo_path === "string" && /^\/approved-portraits\/[a-z0-9_-]+\.(?:webp|png|jpe?g)$/i.test(row.approved_photo_path) ? row.approved_photo_path : undefined,
     name: row.name as string,
     gender: (row.gender as Person['gender']) || '',
     motherName: (row.mother_name as string) ?? undefined,

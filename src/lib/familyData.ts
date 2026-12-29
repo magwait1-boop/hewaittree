@@ -1,6 +1,7 @@
 // Backend integration point: replace fetchFamilyData with a call to your actual API or GitHub Pages JSON
 
 export interface Person {
+  readonly approvedPhotoPath?: string;
   id: string;
   name: string;
   gender: 'ذكر' | 'أنثى' | '';

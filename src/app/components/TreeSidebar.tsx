@@ -1,4 +1,6 @@
 'use client';
+import { Copy, Share2, PenLine, X } from 'lucide-react';
+import { toast } from 'sonner';
 import React, { useMemo } from 'react';
 import type { Person } from '@/lib/familyData';
 import { mainBranchOf, getGeneration, getLineage, getTotalDescendants } from '@/lib/familyData';
@@ -17,6 +19,9 @@ interface Props {
   onDelete: (id: string) => void;
   onSelectDescendants: (id: string) => void;
   onCenterNode: (id: string) => void;
+  fullName?: string;
+  onCorrect?: (id:string)=>void;
+  shareHash?: string;
   compact?: boolean;
   titleId?: string;
 }
@@ -30,7 +35,7 @@ const BRANCH_COLORS: Record<string, string> = {
 export default function TreeSidebar({
   nodeId, personMap, childrenMap, currentUser,
   onClose, onEdit, onAddChild, onDelete, onSelectDescendants, onCenterNode,
-  compact = false, titleId,
+  fullName, onCorrect, shareHash, compact = false, titleId,
 }: Props) {
   const person = nodeId ? personMap.get(nodeId) : null;
 
@@ -73,6 +78,22 @@ export default function TreeSidebar({
   }
 
   const mainBranch = mainBranchOf(person.id, personMap);
+  const father = personMap.get(person.fatherId);
+  const share = async (native:boolean) => {
+    const url = new URL(window.location.href);
+    if (url.protocol === 'https:' || url.protocol === 'http:') url.pathname = '/tree';
+    url.search = '';
+    url.hash = shareHash || '';
+    try {
+      if (native && navigator.share) await navigator.share({title:'شجرة عائلة آل حويت',url:url.href});
+      else {
+        await navigator.clipboard.writeText(url.href);
+        toast.success('تم نسخ رابط البطاقة');
+      }
+    } catch(error) {
+      if ((error as Error).name !== 'AbortError') window.prompt('انسخ رابط البطاقة',url.href);
+    }
+  };
   const branchColor = BRANCH_COLORS[person.branch] || '#94a3b8';
 
   return (
@@ -84,10 +105,12 @@ export default function TreeSidebar({
       <div className={`flex items-start justify-between gap-2 p-4 border-b border-white/10 flex-shrink-0 ${compact ? '' : 'mt-[54px]'}`}>
         <div className="flex min-w-0 items-center gap-3">
           <div
-            className="w-10 h-10 rounded-xl flex items-center justify-center text-xl font-black flex-shrink-0"
-            style={{ background: person.leafColor || (person.gender === 'أنثى' ? '#fcd9d9' : '#add7a0'), color: '#0f172a' }}>
+            className="relative w-12 h-12 rounded-xl flex items-center justify-center text-xl font-black flex-shrink-0"
+            style={{ background: person.cardBgColor || person.leafColor || (person.gender === 'أنثى' ? '#fcd9d9' : '#add7a0'), color: person.cardTextColor || '#0f172a' }}>
 
             {person.name.charAt(0)}
+            {person.approvedPhotoPath && <img key={person.id} alt="" width="48" height="48" src={person.approvedPhotoPath}
+              className="absolute inset-0 h-full w-full rounded-xl object-cover" onError={e=>{e.currentTarget.hidden=true}}/>}
           </div>
           <div className="min-w-0">
             <h2 id={titleId} className="text-base font-black text-foreground leading-snug break-words">{person.name}</h2>
@@ -115,17 +138,24 @@ export default function TreeSidebar({
           className="flex h-11 w-11 flex-shrink-0 items-center justify-center rounded-xl border border-white/15 bg-white/5 text-foreground hover:bg-white/10 transition-colors text-xl leading-none"
           aria-label="إغلاق">
 
-          ✕
+          <X/>
         </button>
       </div>
 
       <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain scrollbar-thin p-4 space-y-3">
+        <h3 className="person-full">{fullName || person.name}</h3>
+        <div className="profile-tools">
+          <button onClick={()=>share(true)}><Share2 size={18}/>مشاركة</button>
+          <button onClick={()=>share(false)}><Copy size={18}/>نسخ الرابط</button>
+          {onCorrect && <button onClick={()=>onCorrect(person.id)}><PenLine size={18}/>صحح أو أضف معلومة عن هذا الشخص</button>}
+        </div>
+        {father && <button className="father-link" onClick={()=>onCenterNode(father.id)}>الأب · {father.name} ←</button>}
         {/* Info Card */}
         <div className="info-card">
           {[
           { label: 'الجيل', value: `الجيل ${generation}` },
           { label: 'الأبناء المباشرون', value: `${childrenCount} ابن/ابنة` },
-          { label: 'إجمالي الذرية', value: `${totalDescendants.toLocaleString('ar-EG')} شخص` },
+          { label: 'الذرية (الأبناء وكل نسلهم)', value: `${totalDescendants.toLocaleString('ar-EG')} شخص` },
           person.birthDate ? { label: 'تاريخ الميلاد', value: person.birthDate } : null,
           person.deathDate ? { label: 'تاريخ الوفاة', value: person.deathDate } : null].
           filter(Boolean).map((row, i) =>

@@ -10,7 +10,7 @@ import {
   type VisitorFeedbackInput,
 } from '@/lib/visitorFeedbackValidation';
 
-export default function VisitorFeedbackModal({ onClose, suggestedName }: { onClose: () => void; suggestedName?: string }) {
+export default function VisitorFeedbackModal({ onClose, suggestedName, context = '' }: { context?: string; onClose: () => void; suggestedName?: string }) {
   const [form, setForm] = useState<VisitorFeedbackInput>({ name: '', phone: '', message: suggestedName ? 'أقترح إضافة شخص باسم ' + suggestedName : '' });
   const [errors, setErrors] = useState<VisitorFeedbackErrors>({});
   const [error, setError] = useState('');
@@ -41,7 +41,7 @@ export default function VisitorFeedbackModal({ onClose, suggestedName }: { onClo
     submittingRef.current = true;
     setSending(true);
     try {
-      await submitVisitorFeedback(result.value);
+      await submitVisitorFeedback(context ? {...result.value,message:context+'\n'+result.value.message} : result.value);
       setForm({ name: '', phone: '', message: '' });
       setSent(true);
     } catch (submissionError) {
@@ -80,6 +80,7 @@ export default function VisitorFeedbackModal({ onClose, suggestedName }: { onClo
         </div>
       ) : (
         <form ref={formRef} onSubmit={submit} noValidate className="space-y-4" aria-busy={sending}>
+          {context && <p className="correction-info">{context}</p>}
           <p id="feedback-privacy" className="text-sm text-muted-foreground leading-7">
             بياناتك ورسالتك خاصة بالموقع والمسؤول، ولا تظهر للزوار.
           </p>
@@ -142,7 +143,7 @@ export default function VisitorFeedbackModal({ onClose, suggestedName }: { onClo
               name="message"
               required
               rows={5}
-              maxLength={FEEDBACK_LIMITS.message}
+              maxLength={Math.max(0,FEEDBACK_LIMITS.message-(context ? context.length+1 : 0))}
               value={form.message}
               onChange={(event) => update('message', event.target.value)}
               disabled={sending}
