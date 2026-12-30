@@ -26,6 +26,18 @@ function loadTs(relativePath, dependencies = {}) {
 
 const { buildNameIndex } = loadTs('src/lib/arabicSearch.ts');
 const heritage = loadTs('src/lib/heritage.ts');
+const { familyCardQrUrl } = loadTs('src/lib/familyCardLink.ts', { './heritage': heritage });
+
+test('family card QR targets only a published person ID, with no private fields or query', () => {
+  const person = { id: 'fixture / 12', name: 'مثال', birthDate: '2000-01-01', phone: 'test' };
+  const url = new URL(familyCardQrUrl(person, 'https://example.test/old?token=fixture#previous'));
+  assert.equal(url.pathname, '/tree');
+  assert.equal(url.search, '');
+  assert.equal(heritage.readPersonHash(url.hash), person.id);
+  assert.doesNotMatch(url.href, /2000|token|previous|مثال/);
+  assert.equal(familyCardQrUrl({ id: 'fixture-12', name: 'خاص' }, url.origin), null);
+  assert.equal(familyCardQrUrl(person, 'http://example.test/'), null);
+});
 const { directoryStats, personHash, readPersonHash, correctionContext } = heritage;
 const rows = [
   { id: '0', name: 'حويت' },

@@ -32,6 +32,7 @@ import { kinds, sections } from '@/lib/familyContent';
 import AuthModal from '../components/AuthModal';
 import AppLogo from '@/components/ui/AppLogo';
 import { People, InboxPanel, SettingsPanel, Roles, Backup } from './Panels';
+import FamilyCardRequests from './FamilyCardRequests';
 import './office.css';
 
 const pages = [
@@ -453,7 +454,10 @@ export default function Office() {
           ) : page === 1 ? (
             <People {...tools} user={user} />
           ) : page === 2 || page === 3 ? (
-            <InboxPanel {...tools} editorial={page === 3} />
+            <>
+              {page === 2 && admin && <FamilyCardRequests />}
+              <InboxPanel {...tools} editorial={page === 3} />
+            </>
           ) : page === 4 ? (
             <SettingsPanel {...tools} />
           ) : page === 5 ? (

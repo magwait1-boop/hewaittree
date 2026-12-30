@@ -27,10 +27,13 @@ import {
 
 import TreeToolbar from './TreeToolbar';
 import PersonDetailsModal from './PersonDetailsModal';
+import { cardFacts } from '@/lib/familyCard';
 import ZoomControls from './ZoomControls';
 import TreeHeader from './TreeHeader';
 import { Toaster, toast } from 'sonner';
 import { createClient } from '@/lib/supabase/client';
+
+const FamilyIdCard = dynamic(() => import('./FamilyIdCard'), { ssr: false });
 
 const AdminModal = dynamic(() => import('./AdminModal'), { ssr: false });
 const EdgeStyleModal = dynamic(() => import('./EdgeStyleModal'), { ssr: false });
@@ -100,6 +103,7 @@ export default function FamilyTreeClient({ initialTree = false }: { initialTree?
   const canvasRecoveryAttempted = useRef(false);
   const { currentUser, permissions, signIn, signOut } = useFamilySession();
   const [sidebarNodeId, setSidebarNodeId] = useState<string | null>(null);
+  const [familyCardId, setFamilyCardId] = useState<string | null>(null);
   const [searchQuery, setSearchQuery] = useState('');
   const [resultsOpen, setResultsOpen] = useState(false);
   const [branch, setBranch] = useState('');
@@ -143,6 +147,7 @@ export default function FamilyTreeClient({ initialTree = false }: { initialTree?
   }, [childrenMap]);
   const previousNameIndex = useRef<NameSearchIndex | undefined>(undefined);
   const nameIndex = useMemo(() => buildNameIndex(persons, previousNameIndex.current), [persons]);
+  const familyCard = familyCardId && cardFacts(familyCardId, personMap, childrenMap, nameIndex);
   useEffect(() => {
     previousNameIndex.current = nameIndex;
   }, [nameIndex]);
@@ -926,7 +931,17 @@ export default function FamilyTreeClient({ initialTree = false }: { initialTree?
         currentUser={currentUser}
         onClose={closePersonDetails}
         fullName={nameIndex.get(sidebarNodeId || '')?.lineage}
-        social={sidebarNodeId && personMap.get(sidebarNodeId)?.name!=='خاص' ? <ShareLinks quickCopy hash={personHash(sidebarNodeId)} label="شارك بطاقتي"/>:null}
+        social={sidebarNodeId && personMap.get(sidebarNodeId)?.name!=='خاص' ? <>
+          <ShareLinks quickCopy hash={personHash(sidebarNodeId)} label="شارك بطاقتي"/>
+          <button type="button" className="share-open" onClick={() => {
+            if (!cardFacts(sidebarNodeId, personMap, childrenMap, nameIndex)) {
+              toast.error('بطاقة الانتماء غير متاحة لهذا الفرد.');
+              return;
+            }
+            setFamilyCardId(sidebarNodeId);
+            closePersonDetails();
+          }}>تنزيل بطاقتي</button>
+        </>:null}
         onMemory={id=>openContribution('memory',id)}
         onCorrect={id=>openContribution('correction',id)}
         onEdit={(id) => {
@@ -939,6 +954,8 @@ export default function FamilyTreeClient({ initialTree = false }: { initialTree?
         onSelectDescendants={handleSelectDescendants}
         onCenterNode={id => { handleSearch(''); handleNodeClick(id); }}
       />
+
+      {familyCard && <FamilyIdCard key={familyCard.person.id} facts={familyCard} onClose={() => setFamilyCardId(null)} />}
 
       {/* Zoom Controls */}
       {tree && <ZoomControls onRoot={()=>{

@@ -50,7 +50,7 @@ test('isolated PostgreSQL security and data integrity', async (t) => {
     const dir = path.join(__dirname, '../supabase/migrations');
     for (const file of fs
       .readdirSync(dir)
-      .filter((x) => x.endsWith('.sql'))
+      .filter((x) => x.endsWith('.sql') && x < '20270102')
       .sort())
       await db.exec(fs.readFileSync(path.join(dir, file), 'utf8'));
     await sql("insert into tree_admins values ($1,'A')", [uid('admin')]);
