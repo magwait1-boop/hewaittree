@@ -1,5 +1,5 @@
 import type { Person } from './familyData';
-import { mainBranchOf } from './familyData';
+import { getGeneration, mainBranchOf } from './familyData';
 import type { NameSearchIndex } from './arabicSearch';
 
 const branchColors: Record<string, string> = {
@@ -41,7 +41,7 @@ export function cardFacts(
   return {
     person, name: entry.lineage, root, color,
     branch: root ? 'الجد المؤسس' : 'فرع ' + branchName,
-    generation: ancestry.size - 1, children: direct.length, descendants: seen.size - 1,
+    generation: getGeneration(id, people), children: direct.length, descendants: seen.size - 1,
   };
 }
 
