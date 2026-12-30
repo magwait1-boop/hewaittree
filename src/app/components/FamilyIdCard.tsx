@@ -2,7 +2,7 @@
 
 import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from 'react';
 import { createClient } from '@/lib/supabase/client';
-import { cardFacts, cardFields, cardRelationships, requestedCardChanges, type CardField, type CardPatch } from '@/lib/familyCard';
+import { cardFacts, cardFields, cardRelationships, requestedCardChanges, stripCanvasJpegMetadata, type CardField, type CardPatch } from '@/lib/familyCard';
 import { familyCardQrUrl } from '@/lib/familyCardLink';
 import { portrait } from '@/lib/familyContent';
 import FeedbackDialog from './FeedbackDialog';
@@ -123,7 +123,12 @@ export default function FamilyIdCard({ facts, onClose }: { facts: Facts; onClose
     const width = img.width * factor, height = img.height * factor;
     const ctx = out.getContext('2d')!;
     ctx.drawImage(img, (out.width - width) * crop.x / 100, (out.height - height) * crop.y / 100, width, height);
-    return out.toDataURL('image/jpeg', 0.82);
+    const encoded = out.toDataURL('image/jpeg', 0.82);
+    const input = Uint8Array.from(atob(encoded.slice(encoded.indexOf(',') + 1)), char => char.charCodeAt(0));
+    const clean = stripCanvasJpegMetadata(input);
+    let binary = '';
+    for (let i = 0; i < clean.length; i += 8192) binary += String.fromCharCode(...clean.subarray(i, i + 8192));
+    return 'data:image/jpeg;base64,' + btoa(binary);
   }
 
   async function preparePreview() {

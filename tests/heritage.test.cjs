@@ -27,6 +27,16 @@ function loadTs(relativePath, dependencies = {}) {
 const { buildNameIndex } = loadTs('src/lib/arabicSearch.ts');
 const heritage = loadTs('src/lib/heritage.ts');
 const { familyCardQrUrl } = loadTs('src/lib/familyCardLink.ts', { './heritage': heritage });
+const { stripCanvasJpegMetadata } = loadTs('src/lib/familyCard.ts', { './familyData': {} });
+
+test('card photo removes the canvas ICC profile and preserves the scan', () => {
+  const header = Buffer.from('ffd8ffe000104a46494600010100000100010000','hex');
+  const icc = Buffer.from('ffe200104943435f50524f46494c45000101','hex');
+  const scan = Buffer.from('ffda0008010100003f0012ff00ffd9','hex');
+  const image = Buffer.concat([header,icc,scan]);
+  assert.deepEqual(Buffer.from(stripCanvasJpegMetadata(image)),Buffer.concat([header,scan]));
+  assert.throws(() => stripCanvasJpegMetadata(Buffer.concat([header,icc])),/Missing JPEG scan/);
+});
 
 test('family card QR targets only a published person ID, with no private fields or query', () => {
   const person = { id: 'fixture / 12', name: 'مثال', birthDate: '2000-01-01', phone: 'test' };
