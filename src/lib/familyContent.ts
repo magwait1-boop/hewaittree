@@ -18,6 +18,8 @@ export const sections = {
 export type Kind = keyof typeof kinds;
 export type Section = keyof typeof sections;
 export type Contribution = {
+  credit_allowed?: boolean;
+  credit_name?: string | null;
   kind: Kind;
   person_id: string | null;
   branch_id: string | null;
@@ -30,6 +32,7 @@ export type Post = Pick<Contribution, 'person_id' | 'branch_id'> & {
   story: string;
   approved_at: string;
   show_photo: boolean;
+  credit_name?: string | null;
 };
 
 export function branchHash(id: string) {
@@ -42,7 +45,7 @@ export function readBranch(hash: string) {
     return '';
   }
 }
-export function shareLinks(href: string, hash: string) {
+export function shareLinks(href: string, hash: string, text = 'وجدت مكاني في شجرة عائلة آل حويت بكفر هلال. ابحث عن اسمك واكتشف فرعك وجيلك.') {
   const url = new URL(href);
   url.search = '';
   if (url.protocol === 'https:' || url.protocol === 'http:') url.pathname = '/tree';
@@ -53,7 +56,7 @@ export function shareLinks(href: string, hash: string) {
     facebook: 'https://www.facebook.com/sharer/sharer.php?u=' + target,
     whatsapp:
       'https://wa.me/?text=' +
-      encodeURIComponent('اعرف أصلك وصِل رحمك · شجرة عائلة آل حويت بكفر هلال\n') +
+      encodeURIComponent(text + '\n') +
       target,
   };
 }

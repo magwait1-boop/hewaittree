@@ -8,6 +8,8 @@ import type { Contribution } from './familyContent';
 export interface VisitorFeedback extends Omit<VisitorFeedbackInput, 'phone'>, Contribution {
   phone: string | null;
   approved_at: string | null;
+  privacy_checked_at?: string | null;
+  credit_branch?: string | null;
   section: string | null;
   headline: string | null;
   story: string | null;
@@ -19,7 +21,7 @@ export interface VisitorFeedback extends Omit<VisitorFeedbackInput, 'phone'>, Co
 
 export const FEEDBACK_PAGE_SIZE = 25;
 const FEEDBACK_FIELDS =
-  'id,name,phone,message,status,created_at,kind,person_id,branch_id,photo,approved_at,section,headline,story';
+  'id,name,phone,message,status,created_at,kind,person_id,branch_id,photo,approved_at,section,headline,story,privacy_checked_at,credit_name,credit_branch,credit_allowed';
 
 export function feedbackErrorMessage(error: unknown): string {
   const code =
@@ -51,6 +53,10 @@ export async function submitVisitorFeedback(
         person_id: details.person_id,
         branch_id: details.branch_id,
         photo: details.kind === 'memory' ? details.photo : null,
+        ...(details.kind === 'thanks' && details.credit_allowed && {
+          credit_allowed: true,
+          credit_name: details.credit_name,
+        }),
       }),
     });
   if (error) throw new Error(feedbackErrorMessage(error));

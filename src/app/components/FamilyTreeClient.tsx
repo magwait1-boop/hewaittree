@@ -1,7 +1,7 @@
 'use client';
 import ShareLinks from './ShareLinks';
 import { branchHash,readBranch,type Kind } from '@/lib/familyContent';
-import {defaults,readProfile,measure} from '@/lib/siteProfile';
+import {defaults,readProfile,measure,measureDestination} from '@/lib/siteProfile';
 import Welcome from './Welcome';
 import { readPersonHash, personHash } from '@/lib/heritage';
 import React, { Component, type ErrorInfo, type ReactNode, useState, useEffect, useCallback, useRef, useMemo } from 'react';
@@ -91,7 +91,7 @@ class CanvasErrorBoundary extends Component<CanvasErrorBoundaryProps, CanvasErro
 export default function FamilyTreeClient({ initialTree = false }: { initialTree?: boolean }) {
   const [tree, setTree] = useState(initialTree);
   const [linkedId,setLinkedId] = useState('');
-  const [target,setTarget] = useState<{id?:string;kind:Kind}>({kind:'other'});
+  const [target,setTarget] = useState<{id?:string;kind:Kind;branchId?:string}>({kind:'other'});
   const [sharedBranch,setSharedBranch] = useState(false);
   const [persons, setPersons] = useState<Person[]>([]);
   const [settings, setSettings] = useState<AppSettings>(DEFAULT_SETTINGS);
@@ -103,6 +103,10 @@ export default function FamilyTreeClient({ initialTree = false }: { initialTree?
   const [searchQuery, setSearchQuery] = useState('');
   const [resultsOpen, setResultsOpen] = useState(false);
   const [branch, setBranch] = useState('');
+  const [recordedLabel, setRecordedLabel] = useState('');
+  const recordedLabels = useMemo(() => Array.from(new Set(
+    persons.map(p => p.branch?.trim() || '').filter(Boolean)
+  )).sort((a,b)=>a.localeCompare(b,'ar')), [persons]);
   const [generation, setGeneration] = useState(0);
   const [suggestedName, setSuggestedName] = useState('');
   const [searchIndex, setSearchIndex] = useState(0);
@@ -143,8 +147,16 @@ export default function FamilyTreeClient({ initialTree = false }: { initialTree?
     previousNameIndex.current = nameIndex;
   }, [nameIndex]);
   const searchMatches = useMemo(
-    () => searchPersons(searchQuery, [], nameIndex, branch, generation),
-    [searchQuery, nameIndex, branch, generation]
+    () => {
+      if (recordedLabel && !normalizeArabic(searchQuery)) {
+        return persons.filter(p => p.branch?.trim() === recordedLabel &&
+          (!branch || nameIndex.get(p.id)?.branchId === branch) &&
+          (!generation || nameIndex.get(p.id)?.generation === generation)).map(p => p.id);
+      }
+      const ids = searchPersons(searchQuery, [], nameIndex, branch, generation);
+      return recordedLabel ? ids.filter(id => personMap.get(id)?.branch?.trim() === recordedLabel) : ids;
+    },
+    [searchQuery, nameIndex, branch, generation, recordedLabel, personMap, persons]
   );
   useEffect(() => {
     setSearchIndex(0);
@@ -399,6 +411,7 @@ export default function FamilyTreeClient({ initialTree = false }: { initialTree?
     setResultsOpen(!!normalizeArabic(query));
     if (!normalizeArabic(query)) {
       setBranch('');
+      setRecordedLabel('');
       setGeneration(0);
     }
   };
@@ -420,6 +433,7 @@ export default function FamilyTreeClient({ initialTree = false }: { initialTree?
 
   const handleNodeClick = useCallback((id: string) => {
     if (!personMap.has(id)) return;
+    if (personMap.get(id)?.name !== 'خاص') measureDestination(id, 'view');
     setResultsOpen(false);
     setSidebarNodeId(id);
     setIsSidebarOpen(true);
@@ -704,6 +718,7 @@ export default function FamilyTreeClient({ initialTree = false }: { initialTree?
         setSearchQuery('');
         setGeneration(0);
         setBranch('');
+        setRecordedLabel('');
       }
     };
     route();
@@ -726,8 +741,8 @@ export default function FamilyTreeClient({ initialTree = false }: { initialTree?
       setTree(true);
     }
   };
-  const openContribution = (kind:Kind,id?:string) => {
-    setTarget({kind,id});
+  const openContribution = (kind:Kind,id?:string,branchId?:string) => {
+    setTarget({kind,id,branchId});
     closePersonDetails();
     setSuggestedName('');
     setResultsOpen(false);
@@ -736,14 +751,28 @@ export default function FamilyTreeClient({ initialTree = false }: { initialTree?
   const contribute = () => openContribution('other');
   const [profile,setProfile]=useState(defaults);
   useEffect(()=>{void readProfile().then(setProfile).catch(()=>{});measure('visit')},[]);
+  const pendingSearch = useRef<(() => void) | null>(null);
   useEffect(()=>{
     if(!searchQuery.trim() || isLoadingData || loadFailed || !resultsOpen)return;
-    const id=setTimeout(()=>{measure('search');if(!searchMatches.length)measure('empty')},700);
-    return ()=>clearTimeout(id);
+    const record = () => {
+      if (pendingSearch.current !== record) return;
+      pendingSearch.current = null;
+      measure('search');
+      if (!searchMatches.length) measure('empty');
+    };
+    pendingSearch.current = record;
+    const id=setTimeout(record,700);
+    return ()=>{clearTimeout(id); pendingSearch.current = null;};
   },[searchQuery,isLoadingData,loadFailed,resultsOpen,searchMatches]);
   const results = resultsOpen && !isLoadingData && persons.length > 0 && (
     <SearchResults
-      key={JSON.stringify([searchQuery, branch, generation])}
+      key={JSON.stringify([searchQuery, branch, generation, recordedLabel])}
+      recordedLabels={recordedLabels}
+      recordedLabel={recordedLabel}
+      onLabel={value=>{
+        setRecordedLabel(value);
+        if (!value && !searchQuery.trim()) setResultsOpen(false);
+      }}
       index={nameIndex}
       matches={searchMatches}
       active={searchIndex}
@@ -755,6 +784,7 @@ export default function FamilyTreeClient({ initialTree = false }: { initialTree?
       }}
       close={() => setResultsOpen(false)}
       choose={(position, details) => {
+        pendingSearch.current?.();
         enterTree();
         setSearchIndex(position);
         setResultsOpen(false);
@@ -763,6 +793,7 @@ export default function FamilyTreeClient({ initialTree = false }: { initialTree?
         else centerOnNode(id);
       }}
       suggest={() => {
+        pendingSearch.current?.();
         setTarget({kind:'missing'});
         setSuggestedName(searchQuery.trim());
         setResultsOpen(false);
@@ -810,8 +841,22 @@ export default function FamilyTreeClient({ initialTree = false }: { initialTree?
 
       {/* Toolbar */}
       {!tree && <Welcome profile={profile} branchColor={getGenerationOverride(settings,2)?.color} people={persons} index={nameIndex} failed={loadFailed || (!isLoadingData && !persons.length)} query={searchQuery}
-        shareBranch={id=><ShareLinks hash={branchHash(id)} label="مشاركة الفرع"/>}
-        journal={<FamilyJournal key={profile.hidden.join()} hidden={profile.hidden} onAdd={openContribution}/>}
+        labels={recordedLabels}
+        browseLabel={label=>{
+          handleSearch('');
+          setRecordedLabel(label);
+          setResultsOpen(true);
+          document.querySelector('.finder form')?.scrollIntoView({block:'start'});
+        }}
+        shareBranch={id=><>
+          <ShareLinks hash={branchHash(id)} label="مشاركة الفرع"/>
+          <button className="branch-invite" onClick={()=>openContribution('memory',undefined,id)}>
+            هل لديك معلومة أو صورة تخص هذا الفرع؟ شاركها معنا
+          </button>
+        </>}
+        journal={<FamilyJournal key={profile.hidden.join()} hidden={profile.hidden}
+          branches={persons.filter(p=>nameIndex.get(p.id)?.generation===2)}
+          onAdd={openContribution}/>}
         search={handleSearch} results={results} contribute={contribute}
         explore={id=>{enterTree();handleSearch('');handleNodeClick(id)}}/>}
       {tree && <TreeToolbar
@@ -881,7 +926,7 @@ export default function FamilyTreeClient({ initialTree = false }: { initialTree?
         currentUser={currentUser}
         onClose={closePersonDetails}
         fullName={nameIndex.get(sidebarNodeId || '')?.lineage}
-        social={sidebarNodeId && personMap.get(sidebarNodeId)?.name!=='خاص' ? <ShareLinks quickCopy hash={personHash(sidebarNodeId)} label="مشاركة البطاقة"/>:null}
+        social={sidebarNodeId && personMap.get(sidebarNodeId)?.name!=='خاص' ? <ShareLinks quickCopy hash={personHash(sidebarNodeId)} label="شارك بطاقتي"/>:null}
         onMemory={id=>openContribution('memory',id)}
         onCorrect={id=>openContribution('correction',id)}
         onEdit={(id) => {

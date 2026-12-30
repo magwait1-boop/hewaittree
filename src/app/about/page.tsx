@@ -221,6 +221,10 @@ export default function AboutUsPage() {
                 </h2>
               </div>
               <SectionContent blocks={section.blocks} />
+              <div className="mt-6 flex flex-wrap gap-4 text-amber-200">
+                <Link className="py-3 underline" href="/">ابحث عن اسمك</Link>
+                <Link className="py-3 underline" href="/#journal">شارك ذكرى أو أضف معلومة</Link>
+              </div>
             </section>
           ))}
         </div>

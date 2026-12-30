@@ -2,6 +2,7 @@
 
 import { useMemo, useRef, useState, type FormEvent } from 'react';
 import FeedbackDialog from './FeedbackDialog';
+import { measure } from '@/lib/siteProfile';
 import { submitVisitorFeedback } from '@/lib/visitorFeedbackService';
 import {
   FEEDBACK_LIMITS,
@@ -49,16 +50,19 @@ export default function VisitorFeedbackModal({
   onClose: () => void;
   suggestedName?: string;
   index: NameSearchIndex;
-  initial: { kind: Kind; id?: string };
+  initial: { kind: Kind; id?: string; branchId?: string };
 }) {
   const [kind, setKind] = useState(initial.kind);
   const [person, setPerson] = useState(initial.id || '');
-  const [branch, setBranch] = useState('');
+  const [branch, setBranch] = useState(initial.branchId || '');
   const [query, setQuery] = useState('');
+  const [credit, setCredit] = useState('');
+  const [creditBranch, setCreditBranch] = useState('');
   const [photo, setPhoto] = useState<string | null>(null);
   const [processing, setProcessing] = useState(false);
   const selected = index.get(person);
   const branchId = selected?.branchId || branch;
+  const creditAllowed = kind === 'thanks' && !!branchId && creditBranch === branchId;
   const branches = useMemo(
     () => [...index].filter(([, entry]) => entry.generation === 2 && entry.original !== 'خاص'),
     [index]
@@ -99,6 +103,10 @@ export default function VisitorFeedbackModal({
   const submit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     if (submittingRef.current || processing) return;
+    if (creditAllowed && !/^[ء-غف-يA-Za-z]{1,32}$/.test(credit.trim())) {
+      setError('اكتب اسمك الأول فقط دون مسافات أو أرقام، أو ألغِ إظهار الاسم.');
+      return;
+    }
     if ((query.trim() && !selected) || (person && !selected)) {
       setError('اختر الشخص من نتائج البحث أو امسح البحث.');
       return;
@@ -120,10 +128,13 @@ export default function VisitorFeedbackModal({
         kind,
         person_id: person || null,
         branch_id: branchId || null,
+        credit_allowed: creditAllowed,
+        credit_name: creditAllowed ? credit.trim() : null,
         photo,
       });
       setForm({ name: '', phone: '', message: '' });
       setSent(true);
+      measure('submitted');
     } catch (submissionError) {
       setError(
         submissionError instanceof Error
@@ -147,7 +158,7 @@ export default function VisitorFeedbackModal({
           >
             <p className="font-bold text-lg mb-2">شكرًا لك، وصلنا طلبك وسنراجعه.</p>
             <p className="text-sm leading-7">
-              شكرًا لمشاركتك. وصلت رسالتك إلى صندوق المسؤول الخاص للمراجعة.
+              مشاركتك تساعد في حفظ تاريخ العائلة.
             </p>
           </div>
           <button
@@ -172,6 +183,7 @@ export default function VisitorFeedbackModal({
                     aria-pressed={kind === key}
                     onClick={() => {
                       setKind(key);
+                      setCreditBranch('');
                       if (key !== 'memory') setPhoto(null);
                       setError('');
                     }}
@@ -184,8 +196,10 @@ export default function VisitorFeedbackModal({
             </div>
             <p id="feedback-privacy">
               <ShieldCheck size={21} />
-              رقمك خاص بالإدارة. لا تُنشر إلا صياغة تراجعها الإدارة بإذن أصحاب الشأن.
+              لن يظهر رقمك للزوار. نستخدمه للتواصل عند الحاجة فقط. لا تُنشر إلا صياغة تراجعها الإدارة بإذن أصحاب الشأن.
             </p>
+            {kind === 'correction' && <p>يمكنك طلب تصحيح معلومة أو حذفها. حدّد المعلومة في نص الرسالة دون كتابة تفاصيل حساسة.</p>}
+            {kind === 'thanks' && <p>يظهر التعليق المعتمد دون اسم أو فرع تلقائيًا. لا تكتب بيانات التواصل داخل التعليق.</p>}
             {context ? (
               <div className="correction-info">
                 {context}
@@ -195,6 +209,7 @@ export default function VisitorFeedbackModal({
                     setPerson('');
                     setQuery('');
                     setBranch('');
+                    setCreditBranch('');
                   }}
                 >
                   تغيير الشخص
@@ -207,7 +222,7 @@ export default function VisitorFeedbackModal({
                   <select
                     className="custom-select"
                     value={branch}
-                    onChange={(e) => setBranch(e.target.value)}
+                    onChange={(e) => {setBranch(e.target.value); setCreditBranch('');}}
                   >
                     <option value="">كل الفروع</option>
                     {branches.map(([id, p]) => (
@@ -238,6 +253,7 @@ export default function VisitorFeedbackModal({
                             key={id}
                             onClick={() => {
                               setPerson(id);
+                              setCreditBranch('');
                               setQuery('');
                               setError('');
                             }}
@@ -249,6 +265,20 @@ export default function VisitorFeedbackModal({
                   </div>
                 )}
               </>
+            )}
+            {kind === 'thanks' && (
+              <fieldset>
+                <label>
+                  <input type="checkbox" disabled={!branchId} checked={creditAllowed}
+                    onChange={e=>setCreditBranch(e.target.checked ? branchId : '')} />
+                  أوافق على إظهار اسمي الأول والفرع المحدد مع التعليق بعد المراجعة
+                </label>
+                {!branchId && <small>اختر فرعك أولًا إذا أردت إظهار اسمك.</small>}
+                {creditAllowed && <label>الاسم الأول للنشر
+                  <input className="custom-input" required maxLength={32} value={credit}
+                    onChange={e=>setCredit(e.target.value)} />
+                </label>}
+              </fieldset>
             )}
             {kind === 'memory' && (
               <label>

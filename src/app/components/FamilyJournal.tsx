@@ -13,6 +13,7 @@ import {
 import { createClient } from '@/lib/supabase/client';
 import { branchHash, sections, type Kind, type Section, type Post } from '@/lib/familyContent';
 import { personHash } from '@/lib/heritage';
+import ShareLinks from './ShareLinks';
 
 const icons = {
   figures: Landmark,
@@ -31,7 +32,7 @@ const invite: Record<Section, [Kind, string]> = {
   thanks: ['thanks', 'اكتب كلمة شكر'],
 };
 
-function Entry({ post }: { post: Post }) {
+function Entry({ post, branchName }: { post: Post; branchName?: string }) {
   const [image, setImage] = useState('');
   const [error, setError] = useState(false);
   async function reveal() {
@@ -49,6 +50,8 @@ function Entry({ post }: { post: Post }) {
         {new Date(post.approved_at).toLocaleDateString('ar-EG')}
       </time>
       <h3>{post.headline}</h3>
+      {post.section === 'thanks' && post.credit_name && branchName &&
+        <p>{post.credit_name} · فرع {branchName}</p>}
       <p>{post.story}</p>
       {post.show_photo &&
         (image ? (
@@ -66,11 +69,21 @@ function Entry({ post }: { post: Post }) {
           استكشف الفرع <ArrowLeft size={16} />
         </a>
       )}
+      {(post.person_id || post.branch_id) && (
+        <ShareLinks
+          hash={post.person_id ? personHash(post.person_id) : branchHash(post.branch_id!)}
+          label="شارك رابط الشجرة"
+          text={post.headline + (post.section === 'memories' && post.show_photo ? '\nمن يعرف الأشخاص في هذه الصورة؟' : '')}
+        />
+      )}
     </article>
   );
 }
 
-export default function FamilyJournal({ onAdd,hidden }: { hidden:string[];onAdd: (kind: Kind) => void }) {
+export default function FamilyJournal({ onAdd,hidden,branches }: {
+  hidden:string[]; onAdd: (kind: Kind, id?:string, branchId?:string) => void; branches: {id:string; name:string}[];
+}) {
+  const [branch, setBranch] = useState('');
   const visible=(Object.keys(sections) as Section[]).filter(key=>!hidden.includes(key));
   const [section, setSection] = useState<Section>(visible.includes('history')?'history':visible[0]||'history');
   const [posts, setPosts] = useState<Post[]>([]);
@@ -85,10 +98,12 @@ export default function FamilyJournal({ onAdd,hidden }: { hidden:string[];onAdd:
     async function read() {
       setState('loading');
       try {
-        const { data, error } = await createClient()
+        const query = createClient()
           .from('family_content')
-          .select('id,section,headline,story,approved_at,person_id,branch_id,show_photo')
-          .eq('section', section)
+          .select('id,section,headline,story,approved_at,person_id,branch_id,show_photo,credit_name')
+          .eq('section', section);
+        if (branch) query.eq('branch_id', branch);
+        const {data,error} = await query
           .order('approved_at', { ascending: false })
           .order('id')
           .range(page * 6, page * 6 + 6);
@@ -120,12 +135,22 @@ export default function FamilyJournal({ onAdd,hidden }: { hidden:string[];onAdd:
       active = false;
       observer?.disconnect();
     };
-  }, [section, page, refresh]);
+  }, [section, page, refresh, branch]);
   if(!visible.length)return null;
   const [kind, action] = invite[section];
   return (
     <section id="journal" className="welcome-block journal">
       <h2>ذاكرة العائلة</h2>
+      <label>تصفية المشاركات حسب الفرع
+        <select className="custom-select" value={branch} onChange={e=>{
+          setBranch(e.target.value);
+          setPage(0);
+          setState('loading');
+        }}>
+          <option value="">كل الفروع</option>
+          {branches.map(b=><option key={b.id} value={b.id}>{b.name}</option>)}
+        </select>
+      </label>
       <div className="journal-nav" aria-label="أقسام ذاكرة العائلة">
         {visible.map((key) => {
           const Icon = icons[key];
@@ -150,7 +175,7 @@ export default function FamilyJournal({ onAdd,hidden }: { hidden:string[];onAdd:
       <div className="journal-body">
         <div className="journal-top">
           <h3>{sections[section]}</h3>
-          <button onClick={() => onAdd(kind)}>
+          <button onClick={() => onAdd(kind, undefined, branch || undefined)}>
             <PenLine size={17} />
             {action}
           </button>
@@ -165,7 +190,7 @@ export default function FamilyJournal({ onAdd,hidden }: { hidden:string[];onAdd:
           posts.length ? (
             <div className="stories">
               {posts.slice(0, 6).map((post) => (
-                <Entry key={post.id} post={post} />
+                <Entry key={post.id} post={post} branchName={branches.find(b=>b.id===post.branch_id)?.name} />
               ))}
             </div>
           ) : (

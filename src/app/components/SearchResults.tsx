@@ -7,6 +7,9 @@ type Props = {
   matches: string[];
   active: number;
   branch: string;
+  recordedLabels: string[];
+  recordedLabel: string;
+  onLabel: (label: string) => void;
   generation: number;
   filter: (branch: string, generation: number) => void;
   choose: (position: number, details: boolean) => void;
@@ -19,6 +22,7 @@ export default function SearchResults({
   matches,
   active,
   branch,
+  recordedLabels, recordedLabel, onLabel,
   generation,
   filter,
   choose,
@@ -35,7 +39,7 @@ export default function SearchResults({
     }
     return { branches, generations: Array.from(levels).sort((a, b) => a - b) };
   }, [index]);
-  const filtered = !!(branch || generation);
+  const filtered = !!(branch || generation || recordedLabel);
   return (
     <section
       id="family-results"
@@ -90,6 +94,16 @@ export default function SearchResults({
           ))}
         </select>
       </div>
+      {!!recordedLabels.length && <select
+        className="custom-select mx-3 my-1 min-h-11 shrink-0"
+        style={{width:'calc(100% - 1.5rem)'}}
+        aria-label="تسمية الفرع المسجلة"
+        value={recordedLabel}
+        onChange={e=>onLabel(e.target.value)}
+      >
+        <option value="">كل التسميات المسجلة</option>
+        {recordedLabels.map(label=><option key={label} value={label}>{label}</option>)}
+      </select>}
       <div className="overflow-y-auto overscroll-contain">
         {matches.slice(0, limit).map((id, i) => {
           const row = index.get(id)!;
@@ -146,16 +160,16 @@ export default function SearchResults({
               {filtered ? 'لا توجد نتائج ضمن هذه التصفية' : 'لم نجد اسمًا مطابقًا في الشجرة'}
             </p>
             {filtered ? (
-              <button className="btn-base" onClick={() => filter('', 0)}>
+              <button className="btn-base" onClick={() => {onLabel(''); filter('', 0);}}>
                 إزالة التصفية
               </button>
             ) : (
               <>
                 <p className="text-sm text-muted-foreground">
-                  جرّب الاسم الأول ثم اسم الأب، أو أرسل اقتراحًا للإدارة.
+                  ربما لم يُضف الاسم بعد أو كُتب بطريقة مختلفة. جرّب الاسم الأول واسم الأب فقط، أو أخبرنا لنضيفه.
                 </p>
                 <button className="btn-base btn-primary" onClick={suggest}>
-                  اقتراح إضافة شخص
+                  أضف اسمي إلى الشجرة
                 </button>
               </>
             )}

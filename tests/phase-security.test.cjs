@@ -488,7 +488,7 @@ test('isolated PostgreSQL security and data integrity', async (t) => {
     });
     await t.test('draft, edit, publish, hide, withdraw and revoke', async () => {
       const save = (id, title) =>
-        one("select save_article($1,'history',$2,'QA body',null,null,null) id", [id, title]);
+        one("select save_article($1,'history',$2,'QA body','sd','sa',null) id", [id, title]);
       const id = (await save(null, 'Draft')).id;
       await save(id, 'Edited');
       assert.equal((await sql('select * from family_content where id=$1', [id])).length, 0);

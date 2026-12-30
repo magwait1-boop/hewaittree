@@ -17,6 +17,8 @@ import { directoryStats } from '@/lib/heritage';
 type Props = {
   profile?: import('@/lib/siteProfile').Profile;
   people: Person[];
+  labels: string[];
+  browseLabel: (label:string) => void;
   shareBranch?: (id:string)=>ReactNode;
   journal?: ReactNode;
   branchColor?: string;
@@ -36,7 +38,7 @@ const steps = [
 ] as const;
 
 export default function Welcome({
-  profile,people, shareBranch, journal,
+  profile,people, shareBranch, journal, labels = [], browseLabel,
   branchColor,
   index,
   failed,
@@ -67,7 +69,7 @@ export default function Welcome({
             <br />
             <span>آل حويت بكفر هلال</span></>}
           </h1>
-          <p>{profile?.intro || 'اكتشف جذورك، وتعرّف على أقاربك، وساهم في توثيق نسب العائلة.'}</p>
+          <p>{profile?.intro || 'ابحث عن اسمك لتعرف فرعك وجيلك، وشارك النتيجة مع أهلك. إذا وجدت معلومة ناقصة أو خطأ، أخبرنا لنصححه.'}</p>
           <div className="finder">
             <form
               role="search"
@@ -97,8 +99,9 @@ export default function Welcome({
                   if (e.key === 'Escape') search('');
                 }}
               />
-              <button>بحث</button>
+              <button type="submit">ابحث عن اسمك</button>
             </form>
+            {!results && <small className="block mt-2">مثال: محمد السيد موسى</small>}
             {results}
           </div>
           <div className="intro-actions">
@@ -135,7 +138,7 @@ export default function Welcome({
         )}
       </section>
       <section id="branches" className="welcome-block">
-        <h2>فروع العائلة</h2>
+        <h2>فروع العائلة الرئيسية</h2>
         <div className="branch-grid">
           {sons.map((son) => (
             <article key={son.id}>
@@ -171,6 +174,15 @@ export default function Welcome({
             </article>
           ))}
         </div>
+        {!!labels.length && (
+          <label className="block mt-6">
+            تصفّح حسب التسمية المسجّلة على البطاقة
+            <select className="custom-select mt-2 min-h-11" value="" onChange={e=>{if(e.target.value) browseLabel(e.target.value);}}>
+              <option value="">اختر تسمية</option>
+              {labels.map(label=><option key={label} value={label}>{label}</option>)}
+            </select>
+          </label>
+        )}
       </section>
       {journal}
       <section className="welcome-block guide">
@@ -187,9 +199,7 @@ export default function Welcome({
       </section>
 
       <footer style={{flexWrap:'wrap',gap:16}}>
-        {profile?.contact && <span>{profile.contact}</span>}
         {profile?.facebook && <a href={profile.facebook} rel="noreferrer" target="_blank">فيسبوك</a>}
-        {profile?.whatsapp && <a href={profile.whatsapp} rel="noreferrer" target="_blank">واتساب</a>}
         شجرة عائلة آل حويت · كفر هلال <a href="#home">العودة للأعلى ↑</a>
       </footer>
     </main>

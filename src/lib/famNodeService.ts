@@ -112,7 +112,7 @@ export async function fetchSettings(): Promise<Record<string, unknown> | null> {
   const supabase = createClient();
   try {
     const { data, error } = await supabase
-      .from('app_settings')
+      .from('tree_display_settings')
       .select('value')
       .eq('key', SETTINGS_KEY)
       .maybeSingle();

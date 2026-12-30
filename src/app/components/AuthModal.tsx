@@ -1,5 +1,6 @@
 'use client';
 import React, { useState } from 'react';
+import Link from 'next/link';
 import { useForm } from 'react-hook-form';
 
 interface Props {
@@ -28,10 +29,11 @@ export default function AuthModal({ onLogin, onClose }: Props) {
     <div className="modal-backdrop" onClick={e => { if (e.target === e.currentTarget) onClose(); }}>
       <div className="glass-modal modal-enter w-full max-w-md mx-4 p-8 max-h-[90vh] overflow-y-auto" style={{ direction: 'rtl' }}>
         <div className="flex items-center justify-between mb-6">
-          <h2 className="text-xl font-black text-foreground">تسجيل الدخول</h2>
+          <h2 className="text-xl font-black text-foreground">دخول الإدارة</h2>
           <button onClick={onClose} className="text-muted-foreground hover:text-foreground text-xl leading-none">✕</button>
         </div>
 
+        <p className="mb-5 leading-7">هذا الدخول مخصص لإدارة الموقع. لا تحتاج إلى حساب للبحث أو تقديم مقترح.</p>
         <form onSubmit={handleSubmit(onSubmit)} className="space-y-4">
           <div>
             <label className="settings-label">البريد الإلكتروني *</label>
@@ -78,6 +80,10 @@ export default function AuthModal({ onLogin, onClose }: Props) {
             {isSubmitting ? '...' : 'دخول'}
           </button>
         </form>
+
+        <Link href="/reset-password" className="mt-4 inline-block underline">
+          نسيت كلمة المرور؟
+        </Link>
 
       </div>
     </div>

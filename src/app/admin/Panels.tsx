@@ -324,7 +324,14 @@ function Review({ entry: m, people, refresh, notify }: Tools & { entry?: Entry }
           </button>
         </form>
       )}
-      {m?.decision === 'approved' && <ContentReview scope="tree" message={m} onChange={refresh} />}
+      {m?.decision === 'approved' && !m.editorial && !m.approved_at && m.kind!=='thanks' &&
+        <details>
+          <summary>تعديل ارتباط المساهمة قبل النشر</summary>
+          {links}
+          <button type="button" disabled={busy} onClick={()=>run(createClient().rpc('link_contribution',
+            {item:m.id,pid:pid||null,bid:bid||null}))}>حفظ الارتباط</button>
+        </details>}
+      {m?.decision === 'approved' && <ContentReview key={JSON.stringify([m.id,m.person_id,m.branch_id])} scope="tree" message={m} onChange={refresh} />}
     </div>
   );
 }
@@ -443,7 +450,7 @@ export function SettingsPanel({ refresh, notify }: Tools) {
   const [p, set] = useState<Profile>(),
     [busy, wait] = useState(false);
   useEffect(() => {
-    readProfile()
+    readProfile(true)
       .then(set)
       .catch(() => notify(failure));
   }, [notify]);
@@ -454,7 +461,7 @@ export function SettingsPanel({ refresh, notify }: Tools) {
       <form
         onSubmit={async (e) => {
           e.preventDefault();
-          if (!confirm('تأكيد عرض هذه الإعدادات للزوار؟')) return;
+          if (!confirm('تأكيد حفظ الإعدادات؟ التواصل وواتساب للإدارة فقط. راجع خلو العنوان والتعريف من البيانات الخاصة.')) return;
           wait(true);
           try {
             const { error } = await createClient()
@@ -479,9 +486,9 @@ export function SettingsPanel({ refresh, notify }: Tools) {
               [
                 'العنوان الترحيبي',
                 'التعريف بالعائلة',
-                'التواصل العام',
+                'التواصل (خاص بالإدارة)',
                 'رابط فيسبوك',
-                'رابط واتساب (wa.me)',
+                'رابط واتساب (خاص بالإدارة)',
               ][i]
             }
             <input

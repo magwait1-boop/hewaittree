@@ -28,7 +28,7 @@ import { createClient } from '@/lib/supabase/client';
 import { fetchAllPersons } from '@/lib/famNodeService';
 import { buildNameIndex, mainBranches, type Person } from '@/lib/familyData';
 import { directoryStats } from '@/lib/heritage';
-import { sections } from '@/lib/familyContent';
+import { kinds, sections } from '@/lib/familyContent';
 import AuthModal from '../components/AuthModal';
 import AppLogo from '@/components/ui/AppLogo';
 import { People, InboxPanel, SettingsPanel, Roles, Backup } from './Panels';
@@ -50,6 +50,8 @@ type Stats = {
   drafts: number;
   requests: number;
   metrics: Record<string, number> | null;
+  kinds?: Record<string, number>;
+  popular?: {id:string; action:'view'|'share'; branch:boolean; amount:number}[];
 };
 type Log = {
   seq: number;
@@ -74,6 +76,9 @@ const labels: Record<string, string> = {
   tree_redactions: 'الخصوصية',
 };
 const number = (n: number) => n.toLocaleString('ar-EG');
+function ratio(part?: number, total?: number) {
+  return total ? ((part || 0) / total).toLocaleString('ar-EG', {style:'percent', maximumFractionDigits:1}) : '—';
+}
 export type Tools = { people: Person[]; refresh: () => void; notify: (message: string) => void };
 function Activity({ rows, full = false }: { rows: Log[]; full?: boolean }) {
   return (
@@ -179,6 +184,29 @@ export default function Office() {
       active = false;
     };
   }, [user?.username, admin, version, offset]);
+  useEffect(() => {
+    if (!content || !user) return;
+    let active = true;
+    let previous: string | undefined;
+    let timer: ReturnType<typeof setTimeout>;
+    async function checkInbox() {
+      try {
+        if (document.hidden) return;
+        const { data, error } = await createClient().from('visitor_feedback')
+          .select('id').eq('editorial', false).order('created_at', { ascending: false })
+          .order('id').limit(1);
+        if (!active || error) return;
+        const latest = data?.[0]?.id || '';
+        if (latest && previous !== undefined && latest !== previous)
+          notify('وصلت مساهمة جديدة. حدّث صندوق المساهمات لمراجعتها.');
+        previous = latest;
+      } finally {
+        if (active) timer = setTimeout(checkInbox, 30000);
+      }
+    }
+    void checkInbox();
+    return () => { active = false; clearTimeout(timer); };
+  }, [content, user?.username]);
   useEffect(() => {
     if (notice) {
       const id = setTimeout(() => notify(''), 6000);
@@ -394,9 +422,11 @@ export default function Office() {
                   <div className="metrics">
                     {Object.entries({
                       visit: 'فتح الموقع',
+                      facebook_group: 'رابط جروب فيسبوك المميز',
                       search: 'عمليات البحث',
                       empty: 'بحث دون نتائج',
                       share: 'المشاركة والنسخ',
+                      card_open: 'ضغطات شارك بطاقتي',
                       contributions: 'المساهمات الواردة',
                     }).map(([key, label]) => (
                       <div key={key}>
@@ -405,7 +435,18 @@ export default function Office() {
                       </div>
                     ))}
                   </div>
-                  <p>عدادات أحداث مجمّعة منذ التفعيل. لا تُحفظ عبارات البحث ولا هويات الزوار.</p>
+                  <div className="line">نسبة البحث دون نتائج<b>{ratio(stats.metrics?.empty,stats.metrics?.search)}</b></div>
+                  <div className="line">مشاركة أو إرسال بعد البحث<b>{ratio(stats.metrics?.converted,stats.metrics?.search_session)}</b></div>
+                  {stats.kinds && Object.entries(kinds).map(([key,label])=>
+                    <div className="line" key={key}>{label}<b>{number(stats.kinds?.[key] || 0)}</b></div>)}
+                  <p>نسبة التفاعل تقديرية لكل فتح للصفحة شهد بحثًا. تشمل المشاركة فتح رابط خارجي أو النسخ، ولا تؤكد نشره. لا تُحفظ عبارات البحث ولا هويات الزوار.</p>
+                  <p>رابط قياس زيارات الجروب <bdi dir="ltr">/?utm_source=family_facebook_group</bdi></p>
+                  {!!stats.popular?.length && <h3>أكثر البطاقات فتحًا ومشاركة</h3>}
+                  {stats.popular?.map(row=>
+                    <div key={row.action + ':' + row.id} className="line">
+                      {row.action==='share'?'مشاركة':'فتح'} · {row.branch?'فرع':'بطاقة'} {index.get(row.id)?.lineage || 'غير متاحة'}
+                      <b>{number(row.amount)}</b>
+                    </div>)}
                 </section>
               )}
             </>

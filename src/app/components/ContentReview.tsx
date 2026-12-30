@@ -23,11 +23,17 @@ export default function ContentReview({
       'updates'
   );
   const [consent, setConsent] = useState(false);
+  const [protectedPeople, setProtectedPeople] = useState(false);
+  const linkWarning =
+    ['history','figures'].includes(section) && (!message.person_id || !message.branch_id)
+      ? 'اربط الحكاية ببطاقة الشخص وفرعه الصحيح قبل نشرها.'
+      : ['events','updates'].includes(section) && !message.person_id && !message.branch_id
+        ? 'اربط الخبر بشخص أو فرع قبل نشره.' : '';
   const [include, setInclude] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   async function review(withdraw: boolean) {
-    if (busy) return;
+    if (busy || (!withdraw && (linkWarning || !consent || !protectedPeople))) return;
     setBusy(true);
     setError('');
     try {
@@ -44,11 +50,12 @@ export default function ContentReview({
         title_text: title,
         body_text: body,
         public_image: image,
-        consent,
+        consent: consent && protectedPeople,
         withdraw,
       });
       if (result.error) throw result.error;
       setConsent(false);
+      setProtectedPeople(false);
       onChange();
     } catch {
       setError('تعذّر حفظ القرار. تحقّق من صلاحيتك والروابط والنص العام وخلوّه من بيانات الاتصال.');
@@ -59,7 +66,7 @@ export default function ContentReview({
   return (
     <div className="publication">
       <strong>
-        {kinds[message.kind]} · {message.approved_at ? 'منشور' : 'خاص'}
+        {kinds[message.kind]} · {message.approved_at ? (message.privacy_checked_at ? 'منشور' : 'محجوب لحين السحب وإعادة المراجعة') : 'خاص'}
       </strong>
       {message.person_id && (
         <p>
@@ -88,16 +95,22 @@ export default function ContentReview({
               value={section}
               onChange={(e) => {
                 setSection(e.target.value);
+                setInclude(false);
+                setProtectedPeople(false);
                 setConsent(false);
               }}
             >
-              {Object.entries(sections).map(([k, v]) => (
+              {Object.entries(sections).filter(([k])=>message.kind!=='thanks'||k==='thanks').map(([k, v]) => (
                 <option key={k} value={k}>
                   {v}
                 </option>
               ))}
             </select>
           </label>
+          {linkWarning && <p role="alert">{linkWarning} عدّل الارتباط من لوحة الإدارة.</p>}
+          {section==='thanks' && <p>{message.credit_allowed && message.credit_branch===message.branch_id
+            ? 'الإسناد المأذون به تلقائيًا · '+message.credit_name+' والفرع المحدد'
+            : 'يُنشر دون اسم أو رابط. لا تكتب هوية المرسل في النص.'}</p>}
           <label>
             العنوان العام
             <input
@@ -106,6 +119,7 @@ export default function ContentReview({
               value={title}
               onChange={(e) => {
                 setTitle(e.target.value);
+                setProtectedPeople(false);
                 setConsent(false);
               }}
             />
@@ -119,17 +133,19 @@ export default function ContentReview({
               value={body}
               onChange={(e) => {
                 setBody(e.target.value);
+                setProtectedPeople(false);
                 setConsent(false);
               }}
             />
           </label>
-          {message.photo && (
+          {message.photo && section!=='thanks' && (
             <label>
               <input
                 type="checkbox"
                 checked={include}
                 onChange={(e) => {
                   setInclude(e.target.checked);
+                  setProtectedPeople(false);
                   setConsent(false);
                 }}
               />{' '}
@@ -137,17 +153,20 @@ export default function ContentReview({
             </label>
           )}
           <label>
+            <input type="checkbox" checked={protectedPeople} onChange={e=>setProtectedPeople(e.target.checked)} />
+            حذفت العناوين والتواريخ الدقيقة وبيانات الاتصال وتحققت من إذن الأحياء وأولياء أمور الأطفال عند انطباقه.
+          </label>
+          <label>
             <input
               type="checkbox"
               checked={consent}
               onChange={(e) => setConsent(e.target.checked)}
             />{' '}
-            راجعت النص والروابط والصورة وحذفت البيانات الحساسة وتحقّقت من موافقة المعنيين وأولياء
-            أمور الأطفال.
+            راجعت النص والروابط وحقوق الصورة، وأوافق على نشر هذه النسخة فقط دون إضافة هوية المعلّق يدويًا.
           </label>
           <button
             className="btn-base btn-primary"
-            disabled={busy || !consent || title.trim().length < 3 || body.trim().length < 5}
+            disabled={busy || !!linkWarning || !consent || !protectedPeople || title.trim().length < 3 || body.trim().length < 5}
             onClick={() => review(false)}
           >
             اعتماد ونشر النسخة العامة
